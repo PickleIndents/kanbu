@@ -99,6 +99,11 @@ class EpisodeSearch(context: Context, http: OkHttpClient, json: Json, private va
         get() = runCatching { AudioChoice.valueOf(prefs.getString("audio", null) ?: "") }.getOrDefault(AudioChoice.SUB)
         set(value) = prefs.edit().putString("audio", value.name).apply()
 
+    /** Show only sources cached on the debrid service, where it can say (TorBox, Premiumize). */
+    var cachedOnly: Boolean
+        get() = prefs.getBoolean("cached_only", true)
+        set(value) = prefs.edit().putBoolean("cached_only", value).apply()
+
     /** Remembered debrid service for playing episodes, by enum name. */
     var service: String?
         get() = prefs.getString("service", null)

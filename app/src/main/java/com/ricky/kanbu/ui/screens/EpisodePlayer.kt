@@ -85,6 +85,8 @@ fun PlayEpisodeDialog(
     val connected by app.debrid.connected.collectAsState()
     var episode by remember { mutableStateOf(startEpisode.coerceAtLeast(1)) }
     var audio by remember { mutableStateOf(app.episodes.audio) }
+    var cachedOnly by remember { mutableStateOf(app.episodes.cachedOnly) }
+    val setCachedOnly: (Boolean) -> Unit = { cachedOnly = it; app.episodes.cachedOnly = it }
     var serviceName by remember { mutableStateOf(app.episodes.service) }
     val service = connected.firstOrNull { it.name == serviceName } ?: connected.firstOrNull()
     var busy by remember { mutableStateOf<String?>(null) }
@@ -135,6 +137,11 @@ fun PlayEpisodeDialog(
                 AudioChoice.entries.forEach { a ->
                     OutlineChip(a.label, { audio = a; app.episodes.audio = a; pending = null }, selected = audio == a, small = true)
                 }
+                // TorBox and Premiumize can say what's cached; the others can't, so no filter for them.
+                if (service == DebridService.TORBOX || service == DebridService.PREMIUMIZE) {
+                    Spacer(Modifier.width(8.dp))
+                    OutlineChip("Cached only", { setCachedOnly(!cachedOnly) }, selected = cachedOnly, small = true)
+                }
                 if (connected.size > 1) {
                     Spacer(Modifier.width(8.dp))
                     connected.forEach { s ->
@@ -150,7 +157,7 @@ fun PlayEpisodeDialog(
                     pending != null -> PendingView(pending!!.second, service, onRetry = { play(pending!!.first) }, onBack = { pending = null })
                     else -> {
                         val results = rememberLoad(malId, episode, audio, service) { app.episodes.search(malId, episode, audio, service) }
-                        LoadContent(results) { r -> SourceList(r, episode, audio, service, ::play) }
+                        LoadContent(results) { r -> SourceList(r, episode, audio, service, cachedOnly, { setCachedOnly(false) }, ::play) }
                     }
                 }
                 busy?.let { text ->
@@ -183,8 +190,30 @@ private fun Message(text: String, action: String, onAction: () -> Unit) {
 }
 
 @Composable
-private fun SourceList(results: EpisodeResults, episode: Int, audio: AudioChoice, service: DebridService, onPick: (EpisodeSource) -> Unit) {
-    if (results.sources.isEmpty()) {
+private fun SourceList(
+    results: EpisodeResults,
+    episode: Int,
+    audio: AudioChoice,
+    service: DebridService,
+    cachedOnly: Boolean,
+    onShowUncached: () -> Unit,
+    onPick: (EpisodeSource) -> Unit,
+) {
+    val knowsCache = results.sources.any { it.cached != null }
+    val sources = if (knowsCache && cachedOnly) results.sources.filter { it.cached == true } else results.sources
+    if (sources.isEmpty() && results.sources.isNotEmpty()) {
+        Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                "Nothing for episode $episode is cached on ${service.label} yet. " +
+                    "An uncached one has to download to ${service.label} before it plays.",
+                color = Color.White, fontSize = 15.sp, textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(12.dp))
+            AccentButton("Show uncached (${results.sources.size})", onShowUncached)
+        }
+        return
+    }
+    if (sources.isEmpty()) {
         val hint = if (audio == AudioChoice.ANY) "Try another episode." else "Try Any, or another episode."
         Text(
             "Nothing found for episode $episode${results.searchedTitle?.let { " of \"$it\"" } ?: ""}. $hint",
@@ -192,16 +221,16 @@ private fun SourceList(results: EpisodeResults, episode: Int, audio: AudioChoice
         )
         return
     }
-    val knowsCache = results.sources.any { it.cached != null }
     LazyColumn(contentPadding = PaddingValues(start = 10.dp, end = 10.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         item {
             Text(
-                if (knowsCache) "Best first. Cached ones play straight away on ${service.label}."
+                if (knowsCache && cachedOnly) "Cached on ${service.label}, best first. These play straight away."
+                else if (knowsCache) "Best first. Cached ones play straight away on ${service.label}."
                 else "Best first. Popular releases are usually cached on ${service.label}.",
                 color = Kanbu.TextDim, fontSize = 13.sp, modifier = Modifier.padding(bottom = 2.dp),
             )
         }
-        items(results.sources, key = { it.infoHash }) { s -> SourceRow(s) { onPick(s) } }
+        items(sources, key = { it.infoHash }) { s -> SourceRow(s) { onPick(s) } }
     }
 }
 
@@ -226,7 +255,7 @@ private fun SourceRow(source: EpisodeSource, onClick: () -> Unit) {
                 "web" -> Tag("WEB", Kanbu.TextDim)
             }
             if (source.size.isNotBlank()) Tag(source.size, Kanbu.TextDim)
-            Tag("${source.seeders} seeds", Kanbu.TextDim)
+            Tag(if (source.seeders == 1) "1 seed" else "${source.seeders} seeds", Kanbu.TextDim)
         }
     }
 }

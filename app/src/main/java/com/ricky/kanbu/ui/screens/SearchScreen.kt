@@ -160,7 +160,8 @@ fun SearchScreen(onOpenAnime: (Int) -> Unit, onBack: () -> Unit = {}, onOpenGenr
     val focusRequester = remember { FocusRequester() }
     var text by rememberSaveable { mutableStateOf(initialQuery) }
     var query by rememberSaveable { mutableStateOf(initialQuery) }
-    var hideAdded by rememberSaveable { mutableStateOf(true) }
+    var hideAdded by remember { mutableStateOf(app.settings.hideAddedInSearch) }
+    val setHideAdded: (Boolean) -> Unit = { hideAdded = it; app.settings.hideAddedInSearch = it }
     val library by app.library.observeAll().collectAsState(initial = emptyList())
     val onList = library.associateBy { it.animeId }
 
@@ -197,10 +198,10 @@ fun SearchScreen(onOpenAnime: (Int) -> Unit, onBack: () -> Unit = {}, onOpenGenr
         Box(Modifier.fillMaxWidth().height(1.dp).background(Kanbu.Divider))
         // Hide Already Added
         Row(
-            Modifier.fillMaxWidth().background(Kanbu.Card).clickable { hideAdded = !hideAdded }.padding(start = 4.dp, end = 12.dp),
+            Modifier.fillMaxWidth().background(Kanbu.Card).clickable { setHideAdded(!hideAdded) }.padding(start = 4.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Checkbox(hideAdded, { hideAdded = it }, colors = CheckboxDefaults.colors(checkedColor = Kanbu.Accent, checkmarkColor = Kanbu.Background, uncheckedColor = Kanbu.TextDim))
+            Checkbox(hideAdded, setHideAdded, colors = CheckboxDefaults.colors(checkedColor = Kanbu.Accent, checkmarkColor = Kanbu.Background, uncheckedColor = Kanbu.TextDim))
             Text("Hide Already Added", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
         }
         // Genre buttons

@@ -5,6 +5,7 @@ package com.ricky.kanbu.ui.screens
 import androidx.activity.compose.BackHandler
 import com.ricky.kanbu.ui.components.ScoreBarChart
 import com.ricky.kanbu.ui.components.ServicePickerDialog
+import com.ricky.kanbu.ui.components.DEBRID_CHOICE_PREFIX
 import com.ricky.kanbu.ui.components.openInAppBrowser
 import com.ricky.kanbu.ui.components.CoverViewer
 import com.ricky.kanbu.ui.components.launchCastApp
@@ -199,8 +200,14 @@ private fun DetailContent(
     var dialog by remember { mutableStateOf<DialogKind?>(null) }
     var editingNote by remember { mutableStateOf<EpisodeNote?>(null) }
     // The picked service by name; starts on the one you chose with "Remember For All Anime".
+    // "debrid:TORBOX" means the Watch button plays episodes through that debrid service.
     var siteName by rememberSaveable(anime.malId) { mutableStateOf(app.settings.preferredService) }
-    val pickedSite = anime.streaming.firstOrNull { it.name == siteName } ?: anime.streaming.firstOrNull()
+    // Debrid is the default when connected; a streaming site wins only when you picked or remembered one.
+    val chosenSite = siteName?.takeIf { n -> !n.startsWith(DEBRID_CHOICE_PREFIX) && anime.streaming.any { it.name == n } }
+    val pickedDebrid = siteName?.takeIf { it.startsWith(DEBRID_CHOICE_PREFIX) }?.removePrefix(DEBRID_CHOICE_PREFIX)
+        ?.let { n -> debridServices.firstOrNull { it.name == n } }
+        ?: if (chosenSite == null) debridServices.firstOrNull { it.name == app.episodes.service } ?: debridServices.firstOrNull() else null
+    val pickedSite = if (pickedDebrid != null) null else anime.streaming.firstOrNull { it.name == siteName } ?: anime.streaming.firstOrNull()
     var castDialog by remember { mutableStateOf(false) }
     val bookmarks by app.settings.bookmarks.collectAsState()
     val castUrl = pickedSite?.url
@@ -253,7 +260,7 @@ private fun DetailContent(
                         onScore = { dialog = if (current == null) DialogKind.STATUS else DialogKind.SCORE },
                         onBookmark = { app.settings.toggleBookmark(anime) },
                     )
-                    if (current != null && anime.streaming.isEmpty()) {
+                    if (current != null && anime.streaming.isEmpty() && debridServices.isEmpty()) {
                         PlusOneRow(current) { scope.launch { app.library.setProgress(current, current.watched + 1) } }
                     }
                 }
@@ -271,24 +278,32 @@ private fun DetailContent(
                         )
                     }
                 }
-                // Watch: official streaming services (opens the service's app when installed)
-                if (anime.streaming.isNotEmpty()) item {
-                    val site = pickedSite!!
+                // Watch: an official streaming service (opens its app when installed), or a debrid
+                // service picked in the Debrid tab (finds the next episode and plays it in Kanbu)
+                if (pickedSite != null || pickedDebrid != null) item {
+                    val total = anime.episodes?.takeIf { it > 0 }
+                    val next = ((entry?.watched ?: 0) + 1).let { n -> if (total != null) n.coerceAtMost(total) else n }
                     SectionCard(
                         "Watch", horizontalMargin = 7.dp,
-                        link = if (anime.streaming.size > 1) "Pick a different site" else null,
+                        link = if (anime.streaming.size + debridServices.size > 1) "Pick a different site" else null,
                         onLink = { dialog = DialogKind.SITES },
                     ) {
                         Row(Modifier.padding(horizontal = 7.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                             Button(
-                                onClick = { openInAppBrowser(context, site.url) },
+                                onClick = {
+                                    if (pickedDebrid != null) { app.episodes.service = pickedDebrid.name; playEpisode = next }
+                                    else pickedSite?.let { openInAppBrowser(context, it.url) }
+                                },
                                 modifier = Modifier.weight(1f).height(56.dp),
                                 shape = RoundedCornerShape(4.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = Kanbu.Primary, contentColor = Color.White),
                             ) {
                                 Icon(Icons.Filled.PlayArrow, null, tint = Color.Black)
-                                Text(site.name.uppercase(), fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp, fontSize = 15.sp,
-                                    textAlign = TextAlign.Center, modifier = Modifier.weight(1f), maxLines = 1)
+                                Text(
+                                    if (pickedDebrid != null) "EP $next · ${pickedDebrid.label.uppercase()}" else pickedSite!!.name.uppercase(),
+                                    fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp, fontSize = 15.sp,
+                                    textAlign = TextAlign.Center, modifier = Modifier.weight(1f), maxLines = 1,
+                                )
                             }
                             val current = entry
                             if (current != null) {
@@ -299,26 +314,6 @@ private fun DetailContent(
                                     colors = ButtonDefaults.buttonColors(containerColor = Kanbu.Secondary, contentColor = Color.White),
                                 ) { Text("+1", fontWeight = FontWeight.Bold, fontSize = 16.sp) }
                             }
-                        }
-                    }
-                }
-                // Play with debrid: find the episode through episode search and stream it
-                if (debridServices.isNotEmpty()) item {
-                    val watched = entry?.watched ?: 0
-                    val total = anime.episodes?.takeIf { it > 0 }
-                    val next = (watched + 1).let { n -> if (total != null) n.coerceAtMost(total) else n }
-                    SectionCard("Play with debrid", horizontalMargin = 7.dp) {
-                        Button(
-                            onClick = { playEpisode = next },
-                            modifier = Modifier.padding(horizontal = 7.dp).fillMaxWidth().height(52.dp),
-                            shape = RoundedCornerShape(4.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Kanbu.Primary, contentColor = Color.White),
-                        ) {
-                            Icon(Icons.Filled.PlayArrow, null, tint = Color.Black)
-                            Text(
-                                "EPISODE $next", fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp, fontSize = 15.sp,
-                                textAlign = TextAlign.Center, modifier = Modifier.weight(1f), maxLines = 1,
-                            )
                         }
                     }
                 }
@@ -370,18 +365,19 @@ private fun DetailContent(
                     SectionCard("More Info", horizontalMargin = 7.dp) {
                         Column(Modifier.padding(horizontal = 12.dp)) {
                             infoRows(anime).forEach { (k, v) ->
-                                Row(Modifier.padding(vertical = 4.dp)) {
-                                    Text(k, color = Kanbu.TextDim, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.width(96.dp))
+                                // Label on the left, its value right-aligned on the right.
+                                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                    Text(k, color = Kanbu.TextDim, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(end = 16.dp))
                                     if (k == "Studio" || k == "Studios") {
                                         // Each studio name is a link to that studio's shows.
-                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
                                             anime.studios.forEach { st ->
                                                 Text(st.name, color = Kanbu.Accent, fontSize = 14.sp, fontWeight = FontWeight.Medium,
                                                     textDecoration = TextDecoration.Underline, modifier = Modifier.clickable { onOpenStudio(st.name) })
                                             }
                                         }
                                     } else {
-                                        Text(v, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                        Text(v, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
                                     }
                                 }
                             }
@@ -599,6 +595,15 @@ private fun DetailContent(
         DialogKind.SITES -> ServicePickerDialog(
             services = anime.streaming,
             preferred = app.settings.preferredService,
+            debrid = debridServices,
+            pickedDebrid = pickedDebrid,
+            onPickDebrid = { s, rememberAll ->
+                siteName = DEBRID_CHOICE_PREFIX + s.name
+                app.episodes.service = s.name
+                app.settings.preferredService = if (rememberAll) DEBRID_CHOICE_PREFIX + s.name else null
+                dialog = null
+            },
+            onConnectDebrid = { dialog = null; onSettings() },
             onPick = { s, rememberAll ->
                 siteName = s.name
                 app.settings.preferredService = if (rememberAll) s.name else null

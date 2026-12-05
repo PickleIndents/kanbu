@@ -94,6 +94,11 @@ class MalAuth(context: Context, private val http: OkHttpClient, private val json
         get() = prefs.getString("username", null)
         set(value) = prefs.edit().putString("username", value).apply()
 
+    /** Your MyAnimeList profile picture URL, saved for the side menu (cleared on sign-out with the rest). */
+    var avatarUrl: String?
+        get() = prefs.getString("avatar_url", null)
+        set(value) = prefs.edit().putString("avatar_url", value).apply()
+
     /** Builds the MAL sign-in page URL and remembers the PKCE verifier for [handleRedirect]. */
     fun startLogin(): Uri {
         val verifier = randomString(96)

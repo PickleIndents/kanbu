@@ -76,7 +76,7 @@ class AppSettings(context: Context) {
     }
 
     private val _showAdult = MutableStateFlow(prefs.getBoolean("show_adult", false).also { ContentFilter.showAdult = it })
-    /** Settings → Adult content (18+). Off by default. */
+    /** The 18+ switch in the side menu. Off by default. */
     val showAdult: StateFlow<Boolean> = _showAdult.asStateFlow()
 
     fun setShowAdult(on: Boolean) {
@@ -89,6 +89,11 @@ class AppSettings(context: Context) {
     var preferredService: String?
         get() = prefs.getString("preferred_service", null)
         set(value) = prefs.edit().putString("preferred_service", value).apply()
+
+    /** Title search's "Hide Already Added" checkbox, remembered between searches. */
+    var hideAddedInSearch: Boolean
+        get() = prefs.getBoolean("hide_added_in_search", true)
+        set(value) = prefs.edit().putBoolean("hide_added_in_search", value).apply()
 
     /** Casting app remembered with "Remember Casting App" (package name), or null to ask each time. */
     var castApp: String?

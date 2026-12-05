@@ -128,7 +128,8 @@ fun StatsScreen(
 
             ScoreDistribution(
                 counts = (1..10).map { s -> scored.count { it.score == s } },
-                unranked = library.size - scored.size,
+                // Unranked = started but not scored; Plan to Watch shows can't be scored yet.
+                unranked = library.count { it.score == 0 && it.status != ListStatus.PLANNED.key },
                 onOpenScore = onOpenScore,
             )
 
@@ -267,13 +268,13 @@ private fun BarRow(label: String, count: Int, fraction: Float, color: Color) {
     }
 }
 
-/** Your shows with one score, or (score 0) the ones you haven't scored yet. Opened from the Stats chart. */
+/** Your shows with one score, or (score 0) the ones you've started but not scored. Opened from the Stats chart. */
 @Composable
 fun ScoredShowsScreen(score: Int, onBack: () -> Unit, onOpenAnime: (Int) -> Unit) {
     val context = LocalContext.current
     val app = remember { context.appContainer() }
     val library by app.library.observeAll().collectAsState(initial = emptyList())
-    val shows = library.filter { it.score == score }.sortedWith(compareBy({ ListStatus.of(it.status).ordinal }, { it.title.lowercase() }))
+    val shows = library.filter { it.score == score && (score > 0 || it.status != ListStatus.PLANNED.key) }.sortedWith(compareBy({ ListStatus.of(it.status).ordinal }, { it.title.lowercase() }))
     Column(Modifier.fillMaxSize()) {
         KanbuTopBar(if (score == 0) "Unranked (${shows.size})" else "Scored $score (${shows.size})", onBack = onBack)
         if (shows.isEmpty()) {

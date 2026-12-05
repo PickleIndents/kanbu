@@ -38,8 +38,12 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
+import com.ricky.kanbu.data.debrid.DebridService
 import com.ricky.kanbu.data.jikan.StreamLink
 import com.ricky.kanbu.ui.theme.Kanbu
+
+/** How a debrid service is stored as the remembered "service" choice: "debrid:TORBOX". */
+const val DEBRID_CHOICE_PREFIX = "debrid:"
 
 /** "#F88B24" -> Color, or null. */
 private fun parseColor(hex: String?): Color? = runCatching {
@@ -47,9 +51,9 @@ private fun parseColor(hex: String?): Color? = runCatching {
 }.getOrNull()
 
 /**
- * AnYme's "Select Your Preferred Host" dialog, for the official services Kanbu links to:
- * a "Remember For All Anime" checkbox, filter chips (languages AniList lists for the links),
- * then one card per service. Picking one opens it.
+ * AnYme's "Select Your Preferred Host" dialog: a "Remember For All Anime" checkbox, then two tabs.
+ * Sites: the official services Kanbu links to, with language filter chips; picking one opens it.
+ * Debrid: your connected debrid services; picking one makes the Watch button play episodes with it.
  */
 @Composable
 fun ServicePickerDialog(
@@ -57,8 +61,13 @@ fun ServicePickerDialog(
     preferred: String?,
     onPick: (StreamLink, rememberForAll: Boolean) -> Unit,
     onDismiss: () -> Unit,
+    debrid: List<DebridService> = emptyList(),
+    pickedDebrid: DebridService? = null,
+    onPickDebrid: (DebridService, rememberForAll: Boolean) -> Unit = { _, _ -> },
+    onConnectDebrid: () -> Unit = {},
 ) {
     var rememberAll by remember { mutableStateOf(preferred != null) }
+    var tab by remember { mutableStateOf(if (pickedDebrid != null || services.isEmpty()) 1 else 0) }
     var language by remember { mutableStateOf<String?>(null) }
     val languages = services.mapNotNull { it.language?.takeIf { l -> l.isNotBlank() } }.distinct().sorted()
     val shown = services.filter { language == null || it.language == language }
@@ -82,6 +91,19 @@ fun ServicePickerDialog(
                 Checkbox(rememberAll, { rememberAll = it }, colors = CheckboxDefaults.colors(checkedColor = Kanbu.Accent, checkmarkColor = Kanbu.Background, uncheckedColor = Kanbu.TextDim))
                 Text("Remember For All Anime", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             }
+            KanbuTabs(listOf("Sites", "Debrid"), tab, { tab = it }, Modifier.fillMaxWidth())
+            if (tab == 1) {
+                DebridTab(debrid, pickedDebrid, onPick = { onPickDebrid(it, rememberAll) }, onConnect = onConnectDebrid)
+                return@Column
+            }
+            if (services.isEmpty()) {
+                Text(
+                    "No official streaming sites are listed for this show.",
+                    color = Color.White, fontSize = 16.sp, textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(24.dp),
+                )
+                return@Column
+            }
             if (languages.isNotEmpty()) Row(
                 Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -96,6 +118,45 @@ fun ServicePickerDialog(
             ) {
                 items(shown, key = { it.name + it.url }) { s ->
                     ServiceCard(s, recommended = s.name == recommended) { onPick(s, rememberAll) }
+                }
+            }
+        }
+    }
+}
+
+/** The Debrid tab: one card per connected service, or a way to connect one. */
+@Composable
+private fun DebridTab(services: List<DebridService>, picked: DebridService?, onPick: (DebridService) -> Unit, onConnect: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (services.isEmpty()) {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(Kanbu.Card).clickable(onClick = onConnect)
+                    .padding(horizontal = 14.dp, vertical = 14.dp),
+            ) {
+                Text("Connect a debrid service", color = Kanbu.Accent, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Real-Debrid, AllDebrid, Premiumize or TorBox. Then the Watch button finds and plays episodes for you.",
+                    color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium,
+                )
+                Text("Open Settings", color = Kanbu.Accent.copy(alpha = 0.75f), fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 6.dp))
+            }
+            return@Column
+        }
+        services.forEach { s ->
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(Kanbu.Card).clickable { onPick(s) }
+                    .padding(horizontal = 14.dp, vertical = 14.dp),
+            ) {
+                Text(s.label, color = Kanbu.Accent, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(4.dp))
+                Text("Finds each episode on Nyaa and plays it with your ${s.label} account", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                if (s == picked) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        "Selected", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Kanbu.Accent).padding(horizontal = 16.dp, vertical = 7.dp),
+                    )
                 }
             }
         }
