@@ -321,6 +321,7 @@ private fun KanbuRoot(pendingAnime: Int?, onPendingHandled: () -> Unit) {
                             onSettings = { nav.navigate("settings") },
                             onOpenGenre = { g -> nav.navigate("list/genre?arg=${android.net.Uri.encode(g)}") },
                             onOpenStudio = { st -> nav.navigate("list/studio?arg=${android.net.Uri.encode(st)}") },
+                            onPlay = { url, title -> nav.navigate("player?url=${android.net.Uri.encode(url)}&title=${android.net.Uri.encode(title)}") },
                         )
                     }
                 }
