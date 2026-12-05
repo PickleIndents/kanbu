@@ -11,6 +11,7 @@ import com.ricky.kanbu.data.jikan.Named
 import com.ricky.kanbu.data.jikan.Person
 import com.ricky.kanbu.data.jikan.Recommendation
 import com.ricky.kanbu.data.jikan.VoiceActor
+import com.ricky.kanbu.data.local.ANILIST_CHARACTER_OFFSET
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -189,8 +190,8 @@ class AniListApi(private val http: OkHttpClient, private val json: Json) {
         return media(query).characters?.edges.orEmpty().mapNotNull { edge ->
             val node = edge.node ?: return@mapNotNull null
             CharacterRole(
-                // Negative IDs keep AniList characters apart from MAL/Jikan character IDs in favourites.
-                character = CharacterRef(-node.id, node.name.full ?: "", Images(ImageSet(node.image?.medium, node.image?.large))),
+                // Offset keeps AniList character IDs apart from MAL/Jikan ones (and positive, as the sync server needs).
+                character = CharacterRef(ANILIST_CHARACTER_OFFSET + node.id, node.name.full ?: "", Images(ImageSet(node.image?.medium, node.image?.large))),
                 role = edge.role?.lowercase()?.replaceFirstChar { it.uppercase() } ?: "",
                 voiceActors = edge.voiceActors.mapNotNull { va -> va.name.full?.let { VoiceActor(Person(it), "Japanese") } },
             )

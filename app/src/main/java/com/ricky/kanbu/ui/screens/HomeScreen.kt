@@ -56,8 +56,12 @@ fun HomeScreen(onOpenAnime: (Int) -> Unit) {
                         syncing = true
                         scope.launch {
                             val result = app.library.sync()
+                            val notesResult = app.sync.syncNow()
                             syncing = false
-                            val msg = result.fold({ "Synced $it shows with MyAnimeList" }, { it.message ?: "Sync failed" })
+                            val msg = result.fold(
+                                { count -> notesResult.exceptionOrNull()?.let { "Synced $count shows. Notes: ${it.message}" } ?: "Synced $count shows, notes and favourites" },
+                                { it.message ?: "Sync failed" },
+                            )
                             Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                         }
                     },

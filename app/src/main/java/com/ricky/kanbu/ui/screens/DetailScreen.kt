@@ -63,7 +63,6 @@ import com.ricky.kanbu.appContainer
 import com.ricky.kanbu.data.ListStatus
 import com.ricky.kanbu.data.jikan.Anime
 import com.ricky.kanbu.data.local.EpisodeNote
-import com.ricky.kanbu.data.local.FavoriteCharacter
 import com.ricky.kanbu.data.local.LibraryEntry
 import com.ricky.kanbu.ui.components.AccentButton
 import com.ricky.kanbu.ui.components.Load
@@ -99,8 +98,8 @@ private fun DetailContent(anime: Anime, onOpenAnime: (Int) -> Unit) {
     val app = remember { context.appContainer() }
     val scope = rememberCoroutineScope()
     val entry by app.library.observe(anime.malId).collectAsState(initial = null)
-    val notes by app.notes.forAnime(anime.malId).collectAsState(initial = emptyList())
-    val favoriteIds by app.favorites.ids().collectAsState(initial = emptyList())
+    val notes by app.kanon.notesFor(anime.malId).collectAsState(initial = emptyList())
+    val favoriteIds by app.kanon.favoriteIds().collectAsState(initial = emptyList())
     val characters = rememberLoad(anime.malId) { app.catalog.characters(anime.malId) }
     val recommendations = rememberLoad(anime.malId) { app.catalog.recommendations(anime.malId).take(15) }
     var dialog by remember { mutableStateOf<DialogKind?>(null) }
@@ -231,7 +230,7 @@ private fun DetailContent(anime: Anime, onOpenAnime: (Int) -> Unit) {
                     Text("Episode ${note.episode}", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 13.sp)
                     Text(note.text, color = Kanbu.Text, fontSize = 14.sp)
                 }
-                IconButton(onClick = { scope.launch { app.notes.delete(note.animeId, note.episode) } }) {
+                IconButton(onClick = { scope.launch { app.kanon.deleteNote(note.animeId, note.episode) } }) {
                     Icon(Icons.Filled.Delete, contentDescription = "Delete note", tint = Kanbu.TextDim)
                 }
             }
@@ -254,10 +253,8 @@ private fun DetailContent(anime: Anime, onOpenAnime: (Int) -> Unit) {
                                 favorite = isFavorite,
                                 onToggle = {
                                     scope.launch {
-                                        if (isFavorite) app.favorites.delete(c.malId)
-                                        else app.favorites.upsert(
-                                            FavoriteCharacter(c.malId, anime.malId, anime.title, c.name, c.imageUrl, System.currentTimeMillis())
-                                        )
+                                        if (isFavorite) app.kanon.removeFavorite(c.malId)
+                                        else app.kanon.addFavorite(c.malId, anime.malId, anime.title, c.name, c.imageUrl)
                                     }
                                 },
                             )
@@ -315,8 +312,7 @@ private fun DetailContent(anime: Anime, onOpenAnime: (Int) -> Unit) {
             defaultEpisode = editingNote?.episode ?: (entry?.watched?.takeIf { it > 0 } ?: 1),
             onSave = { episode, text ->
                 scope.launch {
-                    editingNote?.let { old -> if (old.episode != episode) app.notes.delete(old.animeId, old.episode) }
-                    app.notes.upsert(EpisodeNote(anime.malId, anime.title, episode, text.take(512), System.currentTimeMillis()))
+                    app.kanon.saveNote(anime.malId, anime.title, episode, text, previousEpisode = editingNote?.episode)
                 }
                 dialog = null
             },

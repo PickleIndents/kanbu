@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -47,49 +49,49 @@ import com.ricky.kanbu.appContainer
 import com.ricky.kanbu.ui.components.CardGrid
 import com.ricky.kanbu.ui.components.EmptyState
 import com.ricky.kanbu.ui.components.KanbuTabs
+import com.ricky.kanbu.ui.components.LoadContent
 import com.ricky.kanbu.ui.components.ScreenTitle
+import com.ricky.kanbu.ui.components.rememberLoad
 import com.ricky.kanbu.ui.theme.Kanbu
 import kotlinx.coroutines.launch
 
-/** Kanon's two features, kept on the phone: favourite characters and episode notes. */
+/** Kanon's features: favourite characters, episode notes, and the most-favourited characters across users. */
 @Composable
 fun FavoritesScreen(onOpenAnime: (Int) -> Unit) {
     val context = LocalContext.current
     val app = remember { context.appContainer() }
     val scope = rememberCoroutineScope()
-    val favorites by app.favorites.all().collectAsState(initial = emptyList())
-    val notes by app.notes.all().collectAsState(initial = emptyList())
+    val favorites by app.kanon.allFavorites().collectAsState(initial = emptyList())
+    val notes by app.kanon.allNotes().collectAsState(initial = emptyList())
+    val loggedIn by app.auth.loggedIn.collectAsState()
+    val syncState by app.sync.state.collectAsState()
     var tab by rememberSaveable { mutableStateOf(0) }
 
     Column(Modifier.fillMaxSize()) {
         ScreenTitle("Favourites")
-        KanbuTabs(listOf("Characters ${favorites.size}", "Notes ${notes.size}"), tab, { tab = it })
+        KanbuTabs(listOf("Characters ${favorites.size}", "Notes ${notes.size}", "Most favourited"), tab, { tab = it })
 
-        if (tab == 0) {
-            if (favorites.isEmpty()) {
+        when (tab) {
+            0 -> if (favorites.isEmpty()) {
                 EmptyState("No favourite characters yet", "Open any show and tap the heart on a character to keep them here.")
             } else {
                 CardGrid(favorites, key = { it.characterId }) { fav ->
-                    Card(
+                    CharacterCard(
+                        name = fav.name,
+                        subtitle = fav.animeTitle,
+                        imageUrl = fav.imageUrl,
                         onClick = { onOpenAnime(fav.animeId) },
-                        shape = RoundedCornerShape(2.dp),
-                        colors = CardDefaults.cardColors(containerColor = Kanbu.Card),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
-                    ) {
-                        Box(Modifier.fillMaxWidth().aspectRatio(0.7f).background(Kanbu.CardRaised)) {
-                            AsyncImage(fav.imageUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        badge = {
                             IconButton(
-                                onClick = { scope.launch { app.favorites.delete(fav.characterId) } },
-                                modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(32.dp).clip(CircleShape).background(Kanbu.Heart),
+                                onClick = { scope.launch { app.kanon.removeFavorite(fav.characterId) } },
+                                modifier = Modifier.padding(4.dp).size(32.dp).clip(CircleShape).background(Kanbu.Heart),
                             ) { Icon(Icons.Filled.Favorite, contentDescription = "Remove from favourites", tint = Color.White, modifier = Modifier.size(16.dp)) }
-                        }
-                        Text(fav.name, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Kanbu.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 5.dp))
-                        Text(fav.animeTitle, fontSize = 11.sp, color = Kanbu.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp, end = 6.dp, bottom = 6.dp))
-                    }
+                        },
+                    )
                 }
             }
-        } else {
-            if (notes.isEmpty()) {
+
+            1 -> if (notes.isEmpty()) {
                 EmptyState("No episode notes yet", "Open a show and add a note to any episode. They're listed here, newest first.")
             } else {
                 LazyColumn(contentPadding = PaddingValues(8.dp)) {
@@ -109,6 +111,57 @@ fun FavoritesScreen(onOpenAnime: (Int) -> Unit) {
                     }
                 }
             }
+
+            else -> if (!loggedIn || !syncState.enabled) {
+                EmptyState(
+                    "See who everyone loves",
+                    "Sign in to MyAnimeList and turn on sync on the Profile tab to see the characters Kanbu users favourite most.",
+                )
+            } else {
+                val top = rememberLoad("top") { app.sync.topFavorites(25) }
+                LoadContent(top) { list ->
+                    if (list.isEmpty()) {
+                        EmptyState("Nothing here yet", "Once people start favouriting characters, the most loved ones show up here.")
+                    } else {
+                        CardGrid(list, key = { it.characterId }) { c ->
+                            CharacterCard(
+                                name = c.name,
+                                subtitle = c.animeTitle,
+                                imageUrl = c.imageUrl,
+                                onClick = { if (c.animeId > 0) onOpenAnime(c.animeId) },
+                                badge = {
+                                    Row(
+                                        Modifier.padding(4.dp).clip(RoundedCornerShape(5.dp)).background(Kanbu.Heart)
+                                            .padding(horizontal = 7.dp, vertical = 3.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(Icons.Filled.Favorite, null, tint = Color.White, modifier = Modifier.size(12.dp))
+                                        Spacer(Modifier.size(3.dp))
+                                        Text(c.favoritedBy.toString(), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun CharacterCard(name: String, subtitle: String, imageUrl: String?, onClick: () -> Unit, badge: @Composable () -> Unit) {
+    Card(
+        onClick = onClick,
+        shape = RoundedCornerShape(2.dp),
+        colors = CardDefaults.cardColors(containerColor = Kanbu.Card),
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+    ) {
+        Box(Modifier.fillMaxWidth().aspectRatio(0.7f).background(Kanbu.CardRaised)) {
+            AsyncImage(imageUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            Box(Modifier.align(Alignment.TopEnd)) { badge() }
+        }
+        Text(name, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Kanbu.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 5.dp))
+        Text(subtitle, fontSize = 11.sp, color = Kanbu.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp, end = 6.dp, bottom = 6.dp))
     }
 }

@@ -1,0 +1,229 @@
+package com.ricky.kanbu.data.sync
+
+import android.content.Context
+import android.os.Build
+import com.ricky.kanbu.data.local.EpisodeNote
+import com.ricky.kanbu.data.local.FavoriteCharacter
+import com.ricky.kanbu.data.local.FavoriteDao
+import com.ricky.kanbu.data.local.NoteDao
+import com.ricky.kanbu.data.mal.MalAuth
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+data class SyncState(
+    val enabled: Boolean,
+    val running: Boolean = false,
+    val lastSyncAt: Long = 0,
+    val error: String? = null,
+)
+
+/**
+ * Syncs episode notes and favourite characters with the kanbu-sync server (the Kanon replacement).
+ * Signs in with the user's MyAnimeList token; the anime list itself syncs with MAL directly.
+ */
+class SyncRepository(
+    context: Context,
+    private val api: SyncApi,
+    private val auth: MalAuth,
+    private val notes: NoteDao,
+    private val favorites: FavoriteDao,
+) {
+    companion object {
+        private const val MAX_PUSH = 500
+        private const val DAY = 86_400_000L
+        private const val TOMBSTONE_MS = 90 * DAY
+        private const val DEBOUNCE_MS = 3_000L
+    }
+
+    private val prefs = context.getSharedPreferences("kanbu_sync", Context.MODE_PRIVATE)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val lock = Mutex()
+    private var pendingJob: Job? = null
+
+    private val _state = MutableStateFlow(SyncState(enabled = prefs.getBoolean("enabled", true), lastSyncAt = prefs.getLong("last_sync", 0)))
+    val state: StateFlow<SyncState> = _state.asStateFlow()
+
+    private var token: String?
+        get() = prefs.getString("token", null)
+        set(value) = prefs.edit().putString("token", value).apply()
+
+    private var cursor: Long
+        get() = prefs.getLong("cursor", 0)
+        set(value) = prefs.edit().putLong("cursor", value).apply()
+
+    private var lastSyncAt: Long
+        get() = prefs.getLong("last_sync", 0)
+        set(value) = prefs.edit().putLong("last_sync", value).apply()
+
+    val canSync: Boolean get() = state.value.enabled && auth.loggedIn.value
+
+    fun setEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("enabled", enabled).apply()
+        _state.update { it.copy(enabled = enabled, error = null) }
+        if (enabled) requestSync(immediate = true)
+    }
+
+    /** Sync soon; edits call this so a burst of changes goes up in one request. */
+    fun requestSync(immediate: Boolean = false) {
+        if (!canSync) return
+        pendingJob?.cancel()
+        pendingJob = scope.launch {
+            if (!immediate) delay(DEBOUNCE_MS)
+            syncNow()
+        }
+    }
+
+    /** Push pending changes, then pull everything newer than the saved cursor. */
+    suspend fun syncNow(): Result<Unit> {
+        if (!canSync) return Result.success(Unit)
+        return lock.withLock {
+            _state.update { it.copy(running = true, error = null) }
+            val result = runCatching { withSession { t -> pushAndPull(t) } }
+            _state.update {
+                it.copy(running = false, lastSyncAt = lastSyncAt, error = result.exceptionOrNull()?.message)
+            }
+            result
+        }
+    }
+
+    /** Call right after a MAL sign-in: start a fresh sync session for that account. */
+    suspend fun onMalSignIn(): Result<Unit> {
+        lock.withLock { endSession(callServer = true) }
+        return syncNow()
+    }
+
+    /** Call before MAL sign-out. Local notes and favourites stay on the phone. */
+    suspend fun onMalSignOut() = lock.withLock { endSession(callServer = true) }
+
+    suspend fun export(): Result<String> = runCatching { lock.withLock { withSession { api.export(it) } } }
+
+    suspend fun topFavorites(limit: Int = 25): List<TopCharacter> = lock.withLock { withSession { api.topFavorites(it, limit) } }
+
+    /** Deletes everything on the server and turns sync off. Local data stays, marked to re-upload if sync is turned back on. */
+    suspend fun deleteCloudData(): Result<Unit> = runCatching {
+        lock.withLock {
+            withSession { api.deleteAccount(it) }
+            endSession(callServer = false)
+            notes.markAllPending()
+            favorites.markAllPending()
+            prefs.edit().putBoolean("enabled", false).apply()
+            _state.update { it.copy(enabled = false, lastSyncAt = 0, error = null) }
+        }
+    }
+
+    // ---- internals (call with [lock] held) ----
+
+    private suspend fun pushAndPull(t: String) {
+        val now = System.currentTimeMillis()
+        // The server forgets deletions after 90 days, so a cursor that old could miss some: start over.
+        if (lastSyncAt != 0L && now - lastSyncAt > TOMBSTONE_MS) cursor = 0
+
+        // 1. Push everything pending, in chunks the server accepts.
+        val pendingNotes = notes.pending()
+        val pendingFavorites = favorites.pending()
+        val items: List<Any> = pendingNotes + pendingFavorites
+        for (chunk in items.chunked(MAX_PUSH)) {
+            val chunkNotes = chunk.filterIsInstance<EpisodeNote>()
+            val chunkFavorites = chunk.filterIsInstance<FavoriteCharacter>()
+            api.push(t, chunkNotes.map { it.toWire() }, chunkFavorites.map { it.toWire() })
+            chunkNotes.forEach { notes.markSynced(it.animeId, it.episode, it.updatedAt) }
+            chunkFavorites.forEach { favorites.markSynced(it.characterId, it.updatedAt) }
+        }
+
+        // 2. Pull changes from other devices. Newest edit wins; local pending edits that are newer survive.
+        var since = cursor
+        do {
+            val page = api.pull(t, since)
+            for (n in page.notes) {
+                val local = notes.get(n.animeId, n.episode)
+                if (n.deleted && local == null) continue
+                if (local == null || n.updatedAt > local.updatedAt) {
+                    notes.upsert(
+                        EpisodeNote(
+                            animeId = n.animeId,
+                            animeTitle = n.animeTitle,
+                            episode = n.episode,
+                            text = n.text,
+                            createdAt = local?.createdAt ?: n.updatedAt,
+                            updatedAt = n.updatedAt,
+                            deleted = n.deleted,
+                            pending = false,
+                        )
+                    )
+                }
+            }
+            for (f in page.favorites) {
+                val local = favorites.get(f.characterId)
+                if (f.deleted && local == null) continue
+                if (local == null || f.updatedAt > local.updatedAt) {
+                    favorites.upsert(
+                        FavoriteCharacter(
+                            characterId = f.characterId,
+                            animeId = f.animeId,
+                            animeTitle = f.animeTitle,
+                            name = f.name,
+                            imageUrl = f.imageUrl,
+                            createdAt = local?.createdAt ?: f.updatedAt,
+                            updatedAt = f.updatedAt,
+                            deleted = f.deleted,
+                            pending = false,
+                        )
+                    )
+                }
+            }
+            since = page.cursor
+            cursor = since
+        } while (page.hasMore)
+
+        // 3. Housekeeping: drop deletions every device has had time to see.
+        val cutoff = now - TOMBSTONE_MS
+        notes.purgeDeleted(cutoff)
+        favorites.purgeDeleted(cutoff)
+        lastSyncAt = now
+    }
+
+    /** Runs [block] with a session token, signing in (again) with the MAL token when needed. */
+    private suspend fun <T> withSession(block: suspend (String) -> T): T {
+        val existing = token ?: signIn()
+        return try {
+            block(existing)
+        } catch (e: SyncHttpException) {
+            if (e.code != 401) throw e
+            // Session gone (expired, signed out elsewhere, account deleted): sign in once more and retry.
+            token = null
+            block(signIn())
+        }
+    }
+
+    private suspend fun signIn(): String {
+        val malToken = auth.accessToken() ?: throw SyncHttpException(401, "Sign in to MyAnimeList to sync notes and favourites")
+        val response = api.signIn(malToken, Build.MODEL ?: "Android")
+        token = response.token
+        return response.token
+    }
+
+    private suspend fun endSession(callServer: Boolean) {
+        val t = token
+        if (callServer && t != null) runCatching { api.signOut(t) }
+        token = null
+        cursor = 0
+        lastSyncAt = 0
+        _state.update { it.copy(lastSyncAt = 0, error = null) }
+    }
+}
+
+private fun EpisodeNote.toWire() = SyncNote(animeId, episode, animeTitle, if (deleted) "" else text, updatedAt, deleted)
+
+private fun FavoriteCharacter.toWire() = SyncFavorite(
+    characterId, animeId, animeTitle, name, imageUrl?.takeIf { it.startsWith("https://") }, updatedAt, deleted,
+)

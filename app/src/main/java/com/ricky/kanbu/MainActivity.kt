@@ -73,11 +73,13 @@ class MainActivity : ComponentActivity() {
                 .onSuccess {
                     Toast.makeText(this@MainActivity, "Signed in. Bringing in your list…", Toast.LENGTH_SHORT).show()
                     val sync = app.library.sync()
-                    Toast.makeText(
-                        this@MainActivity,
-                        sync.fold({ "Synced $it shows from MyAnimeList" }, { it.message ?: "Sync failed" }),
-                        Toast.LENGTH_SHORT,
-                    ).show()
+                    // Fresh notes/favourites session for this MAL account (also pulls notes from other devices).
+                    val notes = app.sync.onMalSignIn()
+                    val message = sync.fold(
+                        { count -> notes.exceptionOrNull()?.let { "Synced $count shows. Notes sync: ${it.message}" } ?: "Synced $count shows, notes and favourites" },
+                        { it.message ?: "Sync failed" },
+                    )
+                    Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
                 }
                 .onFailure { Toast.makeText(this@MainActivity, it.message ?: "Sign-in failed", Toast.LENGTH_LONG).show() }
         }

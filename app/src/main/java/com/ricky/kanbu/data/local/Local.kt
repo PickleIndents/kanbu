@@ -1,5 +1,6 @@
 package com.ricky.kanbu.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -7,6 +8,8 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
 import androidx.room.Upsert
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 // ---- Entities ----
@@ -31,7 +34,11 @@ data class LibraryEntry(
 @Entity(tableName = "pending_deletes")
 data class PendingDelete(@PrimaryKey val animeId: Int)
 
-/** Kanon feature: a note on one episode. Same shape as Kanon's UserEpisodeNotes table. */
+/**
+ * Kanon feature: a note on one episode. Same shape as Kanon's UserEpisodeNotes table, plus sync fields:
+ * [updatedAt] decides conflicts (newest wins), [deleted] keeps a deletion until every device has seen it,
+ * [pending] means the change hasn't reached the sync server yet.
+ */
 @Entity(tableName = "notes", primaryKeys = ["animeId", "episode"])
 data class EpisodeNote(
     val animeId: Int,
@@ -39,9 +46,15 @@ data class EpisodeNote(
     val episode: Int,
     val text: String,
     val createdAt: Long,
+    @ColumnInfo(defaultValue = "0") val updatedAt: Long = createdAt,
+    @ColumnInfo(defaultValue = "0") val deleted: Boolean = false,
+    @ColumnInfo(defaultValue = "1") val pending: Boolean = true,
 )
 
-/** Kanon feature: a favourite character ("waifu"). Same shape as Kanon's UserWaifus table. */
+/**
+ * Kanon feature: a favourite character ("waifu"). Same shape as Kanon's UserWaifus table, plus sync fields.
+ * [characterId] is the MAL character ID, or [ANILIST_CHARACTER_OFFSET] + the AniList ID for AniList characters.
+ */
 @Entity(tableName = "favorites")
 data class FavoriteCharacter(
     @PrimaryKey val characterId: Int,
@@ -50,7 +63,13 @@ data class FavoriteCharacter(
     val name: String,
     val imageUrl: String?,
     val createdAt: Long,
+    @ColumnInfo(defaultValue = "0") val updatedAt: Long = createdAt,
+    @ColumnInfo(defaultValue = "0") val deleted: Boolean = false,
+    @ColumnInfo(defaultValue = "1") val pending: Boolean = true,
 )
+
+/** AniList character IDs are stored as this offset + the AniList ID, so they never collide with MAL character IDs. */
+const val ANILIST_CHARACTER_OFFSET = 1_000_000_000
 
 // ---- DAOs ----
 
@@ -98,37 +117,81 @@ interface LibraryDao {
 
 @Dao
 interface NoteDao {
-    @Query("SELECT * FROM notes WHERE animeId = :animeId ORDER BY episode")
+    @Query("SELECT * FROM notes WHERE animeId = :animeId AND deleted = 0 ORDER BY episode")
     fun forAnime(animeId: Int): Flow<List<EpisodeNote>>
 
-    @Query("SELECT * FROM notes ORDER BY createdAt DESC")
+    @Query("SELECT * FROM notes WHERE deleted = 0 ORDER BY updatedAt DESC")
     fun all(): Flow<List<EpisodeNote>>
+
+    @Query("SELECT * FROM notes WHERE animeId = :animeId AND episode = :episode")
+    suspend fun get(animeId: Int, episode: Int): EpisodeNote?
+
+    @Query("SELECT * FROM notes WHERE pending = 1")
+    suspend fun pending(): List<EpisodeNote>
 
     @Upsert
     suspend fun upsert(note: EpisodeNote)
 
-    @Query("DELETE FROM notes WHERE animeId = :animeId AND episode = :episode")
-    suspend fun delete(animeId: Int, episode: Int)
+    @Query("UPDATE notes SET deleted = 1, text = '', pending = 1, updatedAt = :now WHERE animeId = :animeId AND episode = :episode")
+    suspend fun softDelete(animeId: Int, episode: Int, now: Long)
+
+    /** Clears [EpisodeNote.pending] only if the row wasn't edited again while it was uploading. */
+    @Query("UPDATE notes SET pending = 0 WHERE animeId = :animeId AND episode = :episode AND updatedAt = :updatedAt")
+    suspend fun markSynced(animeId: Int, episode: Int, updatedAt: Long)
+
+    @Query("UPDATE notes SET pending = 1")
+    suspend fun markAllPending()
+
+    @Query("DELETE FROM notes WHERE deleted = 1 AND pending = 0 AND updatedAt < :cutoff")
+    suspend fun purgeDeleted(cutoff: Long)
 }
 
 @Dao
 interface FavoriteDao {
-    @Query("SELECT * FROM favorites ORDER BY createdAt DESC")
+    @Query("SELECT * FROM favorites WHERE deleted = 0 ORDER BY updatedAt DESC")
     fun all(): Flow<List<FavoriteCharacter>>
 
-    @Query("SELECT characterId FROM favorites")
+    @Query("SELECT characterId FROM favorites WHERE deleted = 0")
     fun ids(): Flow<List<Int>>
+
+    @Query("SELECT * FROM favorites WHERE characterId = :id")
+    suspend fun get(id: Int): FavoriteCharacter?
+
+    @Query("SELECT * FROM favorites WHERE pending = 1")
+    suspend fun pending(): List<FavoriteCharacter>
 
     @Upsert
     suspend fun upsert(favorite: FavoriteCharacter)
 
-    @Query("DELETE FROM favorites WHERE characterId = :id")
-    suspend fun delete(id: Int)
+    @Query("UPDATE favorites SET deleted = 1, pending = 1, updatedAt = :now WHERE characterId = :id")
+    suspend fun softDelete(id: Int, now: Long)
+
+    @Query("UPDATE favorites SET pending = 0 WHERE characterId = :id AND updatedAt = :updatedAt")
+    suspend fun markSynced(id: Int, updatedAt: Long)
+
+    @Query("UPDATE favorites SET pending = 1")
+    suspend fun markAllPending()
+
+    @Query("DELETE FROM favorites WHERE deleted = 1 AND pending = 0 AND updatedAt < :cutoff")
+    suspend fun purgeDeleted(cutoff: Long)
+}
+
+/** v1 -> v2: sync fields on notes and favourites, and AniList character IDs moved from negative to the offset range. */
+val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        for (table in listOf("notes", "favorites")) {
+            db.execSQL("ALTER TABLE $table ADD COLUMN updatedAt INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE $table ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE $table ADD COLUMN pending INTEGER NOT NULL DEFAULT 1")
+            db.execSQL("UPDATE $table SET updatedAt = createdAt")
+        }
+        db.execSQL("UPDATE favorites SET characterId = $ANILIST_CHARACTER_OFFSET - characterId WHERE characterId < 0")
+    }
 }
 
 @Database(
     entities = [LibraryEntry::class, PendingDelete::class, EpisodeNote::class, FavoriteCharacter::class],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class KanbuDatabase : RoomDatabase() {

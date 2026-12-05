@@ -69,7 +69,7 @@ class AniListLiveTest {
         val chars = api.characters(52991)
         println("characters: ${chars.take(3).map { "${it.character.name} (${it.role}) VA ${it.voiceActors.firstOrNull()?.person?.name}" }}")
         assertTrue(chars.isNotEmpty())
-        assertTrue(chars.all { it.character.malId < 0 })
+        assertTrue(chars.all { it.character.malId > 1_000_000_000 })
         assertEquals("Main", chars.first().role)
 
         val recs = api.recommendations(52991)

@@ -1,6 +1,9 @@
 package com.ricky.kanbu.ui.screens
 
 import android.content.Intent
+import android.text.format.DateUtils
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -16,7 +19,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -45,7 +51,9 @@ import com.ricky.kanbu.data.mal.MalAuth
 import com.ricky.kanbu.ui.components.AccentButton
 import com.ricky.kanbu.ui.components.ScreenTitle
 import com.ricky.kanbu.ui.theme.Kanbu
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun ProfileScreen() {
@@ -110,17 +118,27 @@ fun ProfileScreen() {
                             syncing = true
                             scope.launch {
                                 val result = app.library.sync()
+                                app.sync.syncNow()
                                 syncing = false
                                 Toast.makeText(context, result.fold({ "Synced $it shows" }, { it.message ?: "Sync failed" }), Toast.LENGTH_SHORT).show()
                             }
                         })
-                        TextButton(onClick = { app.auth.logout(); username = null; avatar = null }) {
+                        TextButton(onClick = {
+                            scope.launch {
+                                app.sync.onMalSignOut()
+                                app.auth.logout()
+                                username = null
+                                avatar = null
+                            }
+                        }) {
                             Text("Sign out", color = Kanbu.Reddish)
                         }
                     }
                 }
             }
         }
+
+        if (loggedIn) CloudSyncPanel()
 
         Panel {
             Text("Your list", style = MaterialTheme.typography.titleMedium, color = Color.White)
@@ -148,6 +166,98 @@ fun ProfileScreen() {
             )
         }
         Spacer(Modifier.height(16.dp))
+    }
+}
+
+/** Notes and favourites sync through the kanbu-sync server (Kanbu's Kanon). */
+@Composable
+private fun CloudSyncPanel() {
+    val context = LocalContext.current
+    val app = remember { context.appContainer() }
+    val scope = rememberCoroutineScope()
+    val state by app.sync.state.collectAsState()
+    var confirmDelete by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+
+    // "Export my data": the user picks where to save, then the server's JSON export is written there.
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            busy = true
+            val result = app.sync.export().mapCatching { jsonText ->
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { it.write(jsonText.toByteArray()) }
+                        ?: throw IllegalStateException("Couldn't write the file")
+                }
+            }
+            busy = false
+            Toast.makeText(context, result.fold({ "Exported your notes and favourites" }, { it.message ?: "Export failed" }), Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    Panel {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Sync notes and favourites", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                Text("Across your devices, signed in with MyAnimeList", color = Kanbu.TextDim, fontSize = 13.sp)
+            }
+            Switch(
+                checked = state.enabled,
+                onCheckedChange = { app.sync.setEnabled(it) },
+                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Kanbu.Accent),
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        val status = when {
+            !state.enabled -> "Off. Notes and favourites stay on this phone."
+            state.running -> "Syncing…"
+            state.error != null -> "Last sync failed: ${state.error}"
+            state.lastSyncAt > 0 -> "Last synced ${DateUtils.getRelativeTimeSpanString(state.lastSyncAt)}"
+            else -> "Not synced yet"
+        }
+        Text(status, color = if (state.error != null && state.enabled) Kanbu.Reddish else Kanbu.TextDim, fontSize = 13.sp)
+
+        if (state.enabled) {
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = { scope.launch { app.sync.syncNow() } }, enabled = !state.running) {
+                    Text("Sync now", color = Kanbu.Accent)
+                }
+                TextButton(onClick = { exportLauncher.launch("kanbu-export.json") }, enabled = !busy) {
+                    Text("Export my data", color = Kanbu.Accent)
+                }
+            }
+            TextButton(onClick = { confirmDelete = true }, enabled = !busy) {
+                Text("Delete my cloud data", color = Kanbu.Reddish)
+            }
+        }
+    }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            containerColor = Kanbu.Card,
+            title = { Text("Delete your cloud data?", color = Color.White) },
+            text = {
+                Text(
+                    "This permanently removes your notes, favourites and signed-in devices from the sync server, and turns sync off. " +
+                        "Your notes and favourites on this phone stay. This can't be undone.",
+                    color = Kanbu.Text,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    scope.launch {
+                        busy = true
+                        val result = app.sync.deleteCloudData()
+                        busy = false
+                        Toast.makeText(context, result.fold({ "Cloud data deleted. Sync is off." }, { it.message ?: "Couldn't delete" }), Toast.LENGTH_LONG).show()
+                    }
+                }) { Text("Delete", color = Kanbu.Reddish) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel", color = Kanbu.TextDim) } },
+        )
     }
 }
 

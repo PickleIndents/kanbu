@@ -13,6 +13,8 @@ val localProps = Properties().apply {
     if (f.exists()) f.inputStream().use { load(it) }
 }
 val malClientId: String = localProps.getProperty("mal.clientId", "").trim()
+// Notes and favourites sync server (kanbu-sync Worker). Override with sync.baseUrl in local.properties.
+val syncBaseUrl: String = localProps.getProperty("sync.baseUrl", "https://kanbu-sync.kanbusync.workers.dev").trim()
 
 android {
     namespace = "com.ricky.kanbu"
@@ -22,9 +24,10 @@ android {
         applicationId = "com.ricky.kanbu"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
         buildConfigField("String", "MAL_CLIENT_ID", "\"$malClientId\"")
+        buildConfigField("String", "SYNC_BASE_URL", "\"$syncBaseUrl\"")
     }
 
     buildTypes {
@@ -48,6 +51,8 @@ android {
         unitTests.all { test ->
             // Live API tests run only with: gradlew testDebugUnitTest -Pkanbu.liveTests=true
             test.systemProperty("kanbu.liveTests", providers.gradleProperty("kanbu.liveTests").getOrElse("false"))
+            // Sync client tests against a local kanbu-sync (wrangler dev with DEV_FAKE_MAL): -Pkanbu.syncTestUrl=http://127.0.0.1:8799
+            test.systemProperty("kanbu.syncTestUrl", providers.gradleProperty("kanbu.syncTestUrl").getOrElse(""))
             test.testLogging { showStandardStreams = true }
         }
     }
