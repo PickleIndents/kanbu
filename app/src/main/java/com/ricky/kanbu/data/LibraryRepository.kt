@@ -1,0 +1,131 @@
+package com.ricky.kanbu.data
+
+import com.ricky.kanbu.data.jikan.Anime
+import com.ricky.kanbu.data.local.LibraryDao
+import com.ricky.kanbu.data.local.LibraryEntry
+import com.ricky.kanbu.data.local.PendingDelete
+import com.ricky.kanbu.data.mal.MalApi
+import com.ricky.kanbu.data.mal.MalAuth
+import kotlinx.coroutines.flow.Flow
+
+/** MyAnimeList's list statuses, in tab order. */
+enum class ListStatus(val key: String, val label: String) {
+    WATCHING("watching", "Watching"),
+    COMPLETED("completed", "Completed"),
+    ON_HOLD("on_hold", "On hold"),
+    DROPPED("dropped", "Dropped"),
+    PLANNED("plan_to_watch", "Planned");
+
+    companion object {
+        fun of(key: String): ListStatus = entries.firstOrNull { it.key == key } ?: PLANNED
+    }
+}
+
+/**
+ * The user's list. Local first: every change lands in Room straight away,
+ * then is pushed to MyAnimeList when signed in. Failed pushes stay "dirty" and go out on the next sync.
+ */
+class LibraryRepository(
+    private val dao: LibraryDao,
+    private val mal: MalApi,
+    private val auth: MalAuth,
+) {
+    fun byStatus(status: ListStatus): Flow<List<LibraryEntry>> = dao.byStatus(status.key)
+    fun observeAll(): Flow<List<LibraryEntry>> = dao.observeAll()
+    fun observe(animeId: Int): Flow<LibraryEntry?> = dao.observe(animeId)
+
+    suspend fun add(anime: Anime, status: ListStatus) {
+        val existing = dao.get(anime.malId)
+        val watched = when {
+            status == ListStatus.COMPLETED -> anime.episodes ?: existing?.watched ?: 0
+            else -> existing?.watched ?: 0
+        }
+        save(
+            LibraryEntry(
+                animeId = anime.malId,
+                title = anime.title,
+                imageUrl = anime.imageUrl,
+                type = anime.type,
+                totalEpisodes = anime.episodes,
+                status = status.key,
+                watched = watched,
+                score = existing?.score ?: 0,
+                airing = anime.airing,
+                updatedAt = System.currentTimeMillis(),
+            )
+        )
+    }
+
+    suspend fun setStatus(entry: LibraryEntry, status: ListStatus) {
+        val watched = if (status == ListStatus.COMPLETED) entry.totalEpisodes ?: entry.watched else entry.watched
+        save(entry.copy(status = status.key, watched = watched))
+    }
+
+    suspend fun setProgress(entry: LibraryEntry, watched: Int) {
+        val total = entry.totalEpisodes
+        val clamped = if (total != null && total > 0) watched.coerceIn(0, total) else watched.coerceAtLeast(0)
+        // Finishing the last episode moves the show to Completed, like MAL does.
+        val status = if (total != null && total > 0 && clamped == total) ListStatus.COMPLETED.key
+        else if (entry.status == ListStatus.PLANNED.key && clamped > 0) ListStatus.WATCHING.key
+        else entry.status
+        save(entry.copy(watched = clamped, status = status))
+    }
+
+    suspend fun setScore(entry: LibraryEntry, score: Int) = save(entry.copy(score = score.coerceIn(0, 10)))
+
+    suspend fun remove(animeId: Int) {
+        dao.delete(animeId)
+        dao.addPendingDelete(PendingDelete(animeId))
+        if (auth.loggedIn.value) {
+            runCatching { mal.delete(animeId) }.onSuccess { dao.clearPendingDelete(animeId) }
+        }
+    }
+
+    private suspend fun save(entry: LibraryEntry) {
+        val dirty = entry.copy(updatedAt = System.currentTimeMillis(), dirty = true)
+        dao.upsert(dirty)
+        if (auth.loggedIn.value) {
+            runCatching { mal.updateStatus(dirty.animeId, dirty.status, dirty.watched, dirty.score) }
+                .onSuccess { dao.upsert(dirty.copy(dirty = false)) }
+        }
+    }
+
+    /** Push local changes, then pull the MAL list. Returns how many shows are on the list. */
+    suspend fun sync(): Result<Int> = runCatching {
+        check(auth.loggedIn.value) { "Sign in to MyAnimeList first" }
+
+        for (pending in dao.pendingDeletes()) {
+            mal.delete(pending.animeId)
+            dao.clearPendingDelete(pending.animeId)
+        }
+        for (entry in dao.dirty()) {
+            mal.updateStatus(entry.animeId, entry.status, entry.watched, entry.score)
+            dao.upsert(entry.copy(dirty = false))
+        }
+
+        val remote = mal.myList()
+        val local = dao.all().associateBy { it.animeId }
+        val now = System.currentTimeMillis()
+        val merged = remote.map { item ->
+            val old = local[item.node.id]
+            LibraryEntry(
+                animeId = item.node.id,
+                title = item.node.title,
+                imageUrl = item.node.mainPicture?.large ?: item.node.mainPicture?.medium ?: old?.imageUrl,
+                type = item.node.mediaType?.uppercase() ?: old?.type,
+                totalEpisodes = item.node.numEpisodes.takeIf { it > 0 } ?: old?.totalEpisodes,
+                status = item.listStatus.status,
+                watched = item.listStatus.watched,
+                score = item.listStatus.score,
+                airing = item.node.status == "currently_airing",
+                updatedAt = old?.updatedAt ?: now,
+                dirty = false,
+            )
+        }
+        // Everything local was pushed above, so anything MAL no longer has was removed on MAL's side.
+        val removedRemotely = local.keys - merged.map { it.animeId }.toSet()
+        if (removedRemotely.isNotEmpty()) dao.deleteAll(removedRemotely.toList())
+        dao.upsertAll(merged)
+        merged.size
+    }
+}

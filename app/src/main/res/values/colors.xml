@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Night-blue palette, after AnYme's AppThemeDark -->
+    <color name="kanbu_background">#FF111A29</color>
+    <color name="kanbu_card">#FF172233</color>
+    <color name="kanbu_accent">#FF42A5F5</color>
+    <color name="kanbu_reddish">#FFE64263</color>
+</resources>
