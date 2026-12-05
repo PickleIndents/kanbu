@@ -155,7 +155,8 @@ fun DetailScreen(
     onSettings: () -> Unit,
     onOpenGenre: (String) -> Unit = {},
     onOpenStudio: (String) -> Unit = {},
-    onPlay: (url: String, title: String) -> Unit = { _, _ -> },
+    /** Plays a found episode; animeId and episode let the player mark it watched and resume it. */
+    onPlay: (url: String, title: String, animeId: Int, episode: Int) -> Unit = { _, _, _, _ -> },
 ) {
     val context = LocalContext.current
     val app = remember { context.appContainer() }
@@ -180,7 +181,7 @@ private fun DetailContent(
     onSettings: () -> Unit,
     onOpenGenre: (String) -> Unit,
     onOpenStudio: (String) -> Unit,
-    onPlay: (url: String, title: String) -> Unit,
+    onPlay: (url: String, title: String, animeId: Int, episode: Int) -> Unit,
 ) {
     val context = LocalContext.current
     val app = remember { context.appContainer() }
@@ -620,7 +621,7 @@ private fun DetailContent(
             showTitle = shownTitle,
             startEpisode = ep,
             totalEpisodes = anime.episodes?.takeIf { it > 0 },
-            onPlay = { url, title -> playEpisode = null; onPlay(url, title) },
+            onPlay = { url, title, ep -> playEpisode = null; onPlay(url, title, anime.malId, ep) },
             onSettings = { playEpisode = null; onSettings() },
             onDismiss = { playEpisode = null },
         )

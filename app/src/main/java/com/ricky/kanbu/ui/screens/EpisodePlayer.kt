@@ -75,7 +75,7 @@ fun PlayEpisodeDialog(
     showTitle: String,
     startEpisode: Int,
     totalEpisodes: Int?,
-    onPlay: (url: String, title: String) -> Unit,
+    onPlay: (url: String, title: String, episode: Int) -> Unit,
     onSettings: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -109,7 +109,7 @@ fun PlayEpisodeDialog(
                         client.streamUrl(file)
                     }
                 }
-            }.onSuccess { url -> if (url != null) { pending = null; onPlay(url, "$showTitle · Episode $episode") } }
+            }.onSuccess { url -> if (url != null) { pending = null; onPlay(url, "$showTitle · Episode $episode", episode) } }
                 .onFailure { error = it.message ?: "Couldn't play it" }
             busy = null
         }

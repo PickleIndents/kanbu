@@ -69,6 +69,7 @@ class AppContainer(context: Context) {
     val alerts = EpisodeAlerts(context, http, json)
     val debrid = com.ricky.kanbu.data.debrid.DebridManager(context, http, json)
     val episodes = com.ricky.kanbu.data.search.EpisodeSearch(context, http, json, debrid)
+    val aniSkip = com.ricky.kanbu.data.search.AniSkip(http, json)
 }
 
 fun Context.appContainer(): AppContainer = (applicationContext as KanbuApp).container

@@ -309,10 +309,22 @@ private fun KanbuRoot(pendingAnime: Int?, onPendingHandled: () -> Unit) {
                         )
                     }
                     composable(
-                        "player?url={url}&title={title}",
-                        arguments = listOf(navArgument("url") { defaultValue = "" }, navArgument("title") { defaultValue = "" }),
+                        "player?url={url}&title={title}&anime={anime}&ep={ep}",
+                        arguments = listOf(
+                            navArgument("url") { defaultValue = "" },
+                            navArgument("title") { defaultValue = "" },
+                            navArgument("anime") { type = NavType.IntType; defaultValue = 0 },
+                            navArgument("ep") { type = NavType.IntType; defaultValue = 0 },
+                        ),
                     ) { entry ->
-                        PlayerScreen(entry.arguments?.getString("url").orEmpty(), entry.arguments?.getString("title").orEmpty(), onBack = { nav.popBackStack() })
+                        val args = entry.arguments
+                        PlayerScreen(
+                            url = args?.getString("url").orEmpty(),
+                            title = args?.getString("title").orEmpty(),
+                            animeId = args?.getInt("anime") ?: 0,
+                            episode = args?.getInt("ep") ?: 0,
+                            onBack = { nav.popBackStack() },
+                        )
                     }
                     composable(
                         "list/{kind}?arg={arg}",
@@ -333,7 +345,9 @@ private fun KanbuRoot(pendingAnime: Int?, onPendingHandled: () -> Unit) {
                             onSettings = { nav.navigate("settings") },
                             onOpenGenre = { g -> nav.navigate("list/genre?arg=${android.net.Uri.encode(g)}") },
                             onOpenStudio = { st -> nav.navigate("list/studio?arg=${android.net.Uri.encode(st)}") },
-                            onPlay = { url, title -> nav.navigate("player?url=${android.net.Uri.encode(url)}&title=${android.net.Uri.encode(title)}") },
+                            onPlay = { url, title, animeId, ep ->
+                                nav.navigate("player?url=${android.net.Uri.encode(url)}&title=${android.net.Uri.encode(title)}&anime=$animeId&ep=$ep")
+                            },
                         )
                     }
                 }
