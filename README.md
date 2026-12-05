@@ -4,10 +4,15 @@ An Android anime tracker for MyAnimeList, with a night-blue look inspired by the
 
 ## Features
 
-- Your MAL list in Watching / Completed / On hold / Dropped / Planned tabs, synced with MyAnimeList
-- Explore: this season, weekly schedule, top rated, popular, upcoming, random pick
-- Search, anime pages with characters and recommendations
+- Your MAL list in Watching / Planned / On hold / Completed / Dropped tabs, synced with MyAnimeList
+- Search your list, plus title, advanced, seasonal and recommendation search
+- Discover: this season, schedule, top rated, popular, genre and theme rows
+- Anime pages with characters, songs, news, videos, studios and score charts
+- Romaji, English or Japanese titles
+- Stats with level, score chart and bookmarks
+- Episode alerts and background sync
 - Episode notes and favourite characters, synced across your devices
+- Debrid accounts (Real-Debrid, AllDebrid, Premiumize, TorBox) with an in-app player
 
 ## Setup
 
