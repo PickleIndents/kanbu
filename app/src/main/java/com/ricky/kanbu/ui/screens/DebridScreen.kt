@@ -286,6 +286,8 @@ fun DebridPanel() {
     val connected by app.debrid.connected.collectAsState()
     var connecting by remember { mutableStateOf<DebridService?>(null) }
     var editingSearch by remember { mutableStateOf(false) }
+    var editingSubs by remember { mutableStateOf(false) }
+    var subsConfigured by remember { mutableStateOf(app.openSubtitles.isConfigured) }
     var searchConfigured by remember { mutableStateOf(app.episodes.isConfigured) }
     Column(
         Modifier.padding(horizontal = 10.dp, vertical = 5.dp).fillMaxWidth().clip(RoundedCornerShape(2.dp)).background(Kanbu.Card).padding(14.dp),
@@ -322,11 +324,22 @@ fun DebridPanel() {
             }
             TextButton(onClick = { editingSearch = true }) { Text(if (searchConfigured) "Change" else "Set up", color = Kanbu.Accent) }
         }
+        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("OpenSubtitles", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    if (subsConfigured) "Ready · search subtitles from the player" else "Add your API key to search subtitles in the player",
+                    color = Kanbu.TextDim, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            TextButton(onClick = { editingSubs = true }) { Text(if (subsConfigured) "Change" else "Set up", color = Kanbu.Accent) }
+        }
     }
     connecting?.let { s ->
         if (s.usesCode) CodeSignInDialog(s) { connecting = null } else KeySignInDialog(s) { connecting = null }
     }
     if (editingSearch) EpisodeSearchDialog { editingSearch = false; searchConfigured = app.episodes.isConfigured }
+    if (editingSubs) OpenSubtitlesDialog { editingSubs = false; subsConfigured = app.openSubtitles.isConfigured }
 }
 
 @Composable
@@ -454,6 +467,49 @@ private fun KeySignInDialog(service: DebridService, onDone: () -> Unit) {
                     busy = false
                 }
             }) { Text("Connect", color = Kanbu.Accent) }
+        },
+        dismissButton = { TextButton(onClick = onDone) { Text("Cancel", color = Kanbu.TextDim) } },
+    )
+}
+
+/** OpenSubtitles API key, and an optional login for a bigger daily download quota. */
+@Composable
+private fun OpenSubtitlesDialog(onDone: () -> Unit) {
+    val context = LocalContext.current
+    val app = remember { context.appContainer() }
+    val subs = app.openSubtitles
+    var key by remember { mutableStateOf("") }
+    var user by remember { mutableStateOf(subs.username) }
+    var pass by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDone,
+        containerColor = Kanbu.Card,
+        title = { Text("OpenSubtitles", color = Color.White) },
+        text = {
+            Column {
+                Text(
+                    "Create a free API consumer on opensubtitles.com and paste its key. A login is optional and gives more downloads a day." +
+                        if (subs.isConfigured) " Leave fields empty to keep what's saved." else "",
+                    color = Kanbu.Text,
+                )
+                Text("Open opensubtitles.com", color = Kanbu.Accent, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(vertical = 8.dp).clickable { openInAppBrowser(context, "https://www.opensubtitles.com/en/consumers") })
+                OutlinedTextField(value = key, onValueChange = { key = it }, label = { Text("API key") }, singleLine = true)
+                OutlinedTextField(value = user, onValueChange = { user = it }, label = { Text("Username (optional)") }, singleLine = true)
+                OutlinedTextField(
+                    value = pass, onValueChange = { pass = it }, label = { Text("Password (optional)") }, singleLine = true,
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                if (key.isNotBlank()) subs.apiKey = key
+                if (user != subs.username) subs.username = user
+                if (pass.isNotBlank()) subs.password = pass
+                Toast.makeText(context, "OpenSubtitles saved", Toast.LENGTH_SHORT).show()
+                onDone()
+            }) { Text("Save", color = Kanbu.Accent) }
         },
         dismissButton = { TextButton(onClick = onDone) { Text("Cancel", color = Kanbu.TextDim) } },
     )

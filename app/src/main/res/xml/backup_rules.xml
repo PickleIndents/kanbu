@@ -3,4 +3,5 @@
 <full-backup-content>
     <exclude domain="sharedpref" path="kanbu_debrid.xml" />
     <exclude domain="sharedpref" path="kanbu_episode_search.xml" />
+        <exclude domain="sharedpref" path="kanbu_opensubtitles.xml" />
 </full-backup-content>

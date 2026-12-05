@@ -17,6 +17,7 @@ val syncBaseUrl: String = localProps.getProperty("sync.baseUrl", "https://kanbu-
 // search.token is a secret: local.properties only, never git (or enter it in the app).
 val searchBaseUrl: String = localProps.getProperty("search.baseUrl", "https://anime-search.kanbusync.workers.dev").trim()
 val searchToken: String = localProps.getProperty("search.token", "").trim()
+val openSubtitlesKey: String = localProps.getProperty("opensubtitles.apiKey", "").trim()
 
 android {
     namespace = "com.ricky.kanbu"
@@ -32,6 +33,7 @@ android {
         buildConfigField("String", "SYNC_BASE_URL", "\"$syncBaseUrl\"")
         buildConfigField("String", "SEARCH_BASE_URL", "\"$searchBaseUrl\"")
         buildConfigField("String", "SEARCH_TOKEN", "\"$searchToken\"")
+        buildConfigField("String", "OPENSUBTITLES_API_KEY", "\"$openSubtitlesKey\"")
     }
 
     // Release key paths and passwords live in local.properties, never in git.
@@ -51,6 +53,7 @@ android {
         release {
             // Published APKs carry no search token; users sign in to MAL instead.
             buildConfigField("String", "SEARCH_TOKEN", "\"\"")
+            buildConfigField("String", "OPENSUBTITLES_API_KEY", "\"\"")
             isMinifyEnabled = false
             if (releaseStore != null) signingConfig = signingConfigs.getByName("release")
         }
@@ -104,6 +107,11 @@ dependencies {
     implementation("androidx.browser:browser:1.8.0")
     implementation("androidx.media3:media3-exoplayer:1.5.1")
     implementation("androidx.media3:media3-ui:1.5.1")
+    implementation("androidx.media3:media3-cast:1.5.1")
+    implementation("com.google.android.gms:play-services-cast-framework:21.5.0")
+    implementation("androidx.mediarouter:mediarouter:1.7.0")
+    implementation("androidx.fragment:fragment-ktx:1.8.5")
+    implementation("androidx.appcompat:appcompat:1.7.0")
 
     testImplementation("junit:junit:4.13.2")
 }

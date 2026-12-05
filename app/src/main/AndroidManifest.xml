@@ -34,6 +34,7 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
             android:exported="true"
             android:launchMode="singleTask"
+            android:supportsPictureInPicture="true"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -48,5 +49,8 @@
                 <data android:scheme="kanbu" android:host="oauth" />
             </intent-filter>
         </activity>
+        <meta-data
+            android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
+            android:value="com.ricky.kanbu.ui.player.CastOptionsProvider" />
     </application>
 </manifest>

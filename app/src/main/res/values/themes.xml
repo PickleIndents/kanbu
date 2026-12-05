@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Kanbu" parent="android:Theme.Material.NoActionBar">
+    <!-- AppCompat: the Chromecast device picker needs it -->
+    <style name="Theme.Kanbu" parent="Theme.AppCompat.NoActionBar">
+        <item name="colorAccent">@color/kanbu_accent</item>
         <item name="android:windowBackground">@color/kanbu_background</item>
         <item name="android:statusBarColor">@color/kanbu_background</item>
         <item name="android:navigationBarColor">@color/kanbu_background</item>

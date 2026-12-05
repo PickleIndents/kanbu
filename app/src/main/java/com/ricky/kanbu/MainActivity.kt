@@ -126,7 +126,7 @@ import com.ricky.kanbu.ui.theme.Kanbu
 import com.ricky.kanbu.ui.theme.KanbuTheme
 import kotlinx.coroutines.launch
 
-class MainActivity : ComponentActivity() {
+class MainActivity : androidx.fragment.app.FragmentActivity() {
 
     /** Set when a new-episode notification is tapped; the root navigates to that show. */
     private val pendingAnime = mutableStateOf<Int?>(null)
@@ -152,6 +152,23 @@ class MainActivity : ComponentActivity() {
             EpisodeAlerts.markPermissionAsked(this)
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
+    }
+
+    // Pressing Home while a video plays shrinks it into a picture-in-picture window.
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (com.ricky.kanbu.ui.player.PipState.canEnter) enterPip()
+    }
+
+    fun enterPip() {
+        runCatching {
+            enterPictureInPictureMode(android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(16, 9)).build())
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        com.ricky.kanbu.ui.player.PipState.inPip.value = isInPictureInPictureMode
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -223,7 +240,18 @@ private fun KanbuRoot(pendingAnime: Int?, onPendingHandled: () -> Unit) {
         }
     }
 
-    BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
+    // On Home: first Back opens the side menu, a second Back soon after exits.
+    val rootActivity = LocalContext.current as? android.app.Activity
+    var homeBackAt by remember { mutableStateOf(0L) }
+    BackHandler(enabled = drawer.isOpen) {
+        if (route == "home" && System.currentTimeMillis() - homeBackAt < 2500) rootActivity?.finish()
+        else scope.launch { drawer.close() }
+    }
+    BackHandler(enabled = !drawer.isOpen && route == "home") {
+        homeBackAt = System.currentTimeMillis()
+        scope.launch { drawer.open() }
+        Toast.makeText(rootActivity, "Press back again to exit", Toast.LENGTH_SHORT).show()
+    }
 
     LaunchedEffect(pendingAnime) {
         if (pendingAnime != null) {
