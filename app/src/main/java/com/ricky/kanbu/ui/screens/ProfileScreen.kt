@@ -171,7 +171,7 @@ fun ProfileScreen(onBack: () -> Unit = {}) {
             Text("About", style = MaterialTheme.typography.titleMedium, color = Color.White)
             Spacer(Modifier.height(6.dp))
             Text(
-                "Kanbu ${BuildConfig.VERSION_NAME}. Anime data from Jikan (unofficial MyAnimeList API). " +
+                "Kanbu ${BuildConfig.VERSION_NAME}. Anime data from AniList, with Jikan and MyAnimeList as backups; your list syncs with MyAnimeList. " +
                     "Look inspired by AnYme; notes and favourites inspired by its Kanon server.",
                 color = Kanbu.TextDim, fontSize = 13.sp,
             )
