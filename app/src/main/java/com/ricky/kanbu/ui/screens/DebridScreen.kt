@@ -316,7 +316,7 @@ fun DebridPanel() {
             Column(Modifier.weight(1f)) {
                 Text("Episode search", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 Text(
-                    if (searchConfigured) "Ready · finds episodes to play from anime pages" else "Add your token to play episodes from anime pages",
+                    if (searchConfigured) "Ready · finds episodes to play from anime pages" else "Sign in to MyAnimeList to play episodes from anime pages",
                     color = Kanbu.TextDim, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -342,13 +342,14 @@ private fun EpisodeSearchDialog(onDone: () -> Unit) {
         text = {
             Column {
                 Text(
-                    "Kanbu finds episodes through your anime-search Worker. Paste the API_TOKEN you set on it." +
+                    "Kanbu finds episodes through this server, using your MyAnimeList sign-in. " +
+                        "A token is only needed for a server of your own that doesn't use MAL sign-in." +
                         if (app.episodes.token.isNotBlank()) " Leave the token empty to keep the current one." else "",
                     color = Kanbu.Text,
                 )
                 Spacer(Modifier.height(8.dp))
-                OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text("Worker address") }, singleLine = true)
-                OutlinedTextField(value = token, onValueChange = { token = it }, label = { Text("API token") }, singleLine = true)
+                OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text("Server address") }, singleLine = true)
+                OutlinedTextField(value = token, onValueChange = { token = it }, label = { Text("Token (optional)") }, singleLine = true)
             }
         },
         confirmButton = {

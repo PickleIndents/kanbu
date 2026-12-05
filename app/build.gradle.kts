@@ -26,8 +26,8 @@ android {
         applicationId = "com.ricky.kanbu"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "0.6.2"
+        versionCode = 9
+        versionName = "0.6.3"
         buildConfigField("String", "MAL_CLIENT_ID", "\"$malClientId\"")
         buildConfigField("String", "SYNC_BASE_URL", "\"$syncBaseUrl\"")
         buildConfigField("String", "SEARCH_BASE_URL", "\"$searchBaseUrl\"")
@@ -49,6 +49,8 @@ android {
 
     buildTypes {
         release {
+            // Published APKs carry no search token; users sign in to MAL instead.
+            buildConfigField("String", "SEARCH_TOKEN", "\"\"")
             isMinifyEnabled = false
             if (releaseStore != null) signingConfig = signingConfigs.getByName("release")
         }

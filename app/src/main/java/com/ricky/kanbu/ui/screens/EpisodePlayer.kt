@@ -56,6 +56,7 @@ import com.ricky.kanbu.data.debrid.Prepared
 import com.ricky.kanbu.data.search.AudioChoice
 import com.ricky.kanbu.data.search.EpisodeResults
 import com.ricky.kanbu.data.search.EpisodeSource
+import com.ricky.kanbu.data.search.QualityChoice
 import com.ricky.kanbu.ui.components.AccentButton
 import com.ricky.kanbu.ui.components.LoadContent
 import com.ricky.kanbu.ui.components.OutlineChip
@@ -81,6 +82,8 @@ fun PlayEpisodeDialog(
     val connected by app.debrid.connected.collectAsState()
     var episode by remember { mutableStateOf(startEpisode.coerceAtLeast(1)) }
     var audio by remember { mutableStateOf(app.episodes.audio) }
+    var quality by remember { mutableStateOf(app.episodes.quality) }
+    val setQuality: (QualityChoice) -> Unit = { quality = it; app.episodes.quality = it }
     var cachedOnly by remember { mutableStateOf(app.episodes.cachedOnly) }
     val setCachedOnly: (Boolean) -> Unit = { cachedOnly = it; app.episodes.cachedOnly = it }
     var serviceName by remember { mutableStateOf(app.episodes.service) }
@@ -143,15 +146,20 @@ fun PlayEpisodeDialog(
                     }
                 }
             }
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 10.dp, end = 10.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                QualityChoice.entries.forEach { q ->
+                    OutlineChip(q.label, { setQuality(q); pending = null }, selected = quality == q, small = true)
+                }
+            }
 
             Box(Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 520.dp)) {
                 when {
                     service == null -> Message("Connect a debrid service in Settings to play episodes.", "Open Settings", onSettings)
-                    !app.episodes.isConfigured -> Message("Add your episode search token in Settings → Debrid services.", "Open Settings", onSettings)
+                    !app.episodes.isConfigured -> Message("Sign in to MyAnimeList to play episodes.", "Open Settings", onSettings)
                     pending != null -> PendingView(pending!!.second, service, onRetry = { play(pending!!.first) }, onBack = { pending = null })
                     else -> {
                         val results = rememberLoad(malId, episode, audio, service) { app.episodes.search(malId, episode, audio, service) }
-                        LoadContent(results) { r -> SourceList(r, episode, audio, service, cachedOnly, { setCachedOnly(false) }, ::play) }
+                        LoadContent(results) { r -> SourceList(r, episode, audio, quality, { setQuality(QualityChoice.ALL) }, service, cachedOnly, { setCachedOnly(false) }, ::play) }
                     }
                 }
                 busy?.let { text ->
@@ -188,14 +196,25 @@ private fun SourceList(
     results: EpisodeResults,
     episode: Int,
     audio: AudioChoice,
+    quality: QualityChoice,
+    onShowAllQualities: () -> Unit,
     service: DebridService,
     cachedOnly: Boolean,
     onShowUncached: () -> Unit,
     onPick: (EpisodeSource) -> Unit,
 ) {
-    val knowsCache = results.sources.any { it.cached != null }
-    val sources = if (knowsCache && cachedOnly) results.sources.filter { it.cached == true } else results.sources
-    if (sources.isEmpty() && results.sources.isNotEmpty()) {
+    val atQuality = quality.resolution?.let { res -> results.sources.filter { it.resolution == res } } ?: results.sources
+    if (atQuality.isEmpty() && results.sources.isNotEmpty()) {
+        Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("No ${quality.label} sources for episode $episode.", color = Color.White, fontSize = 15.sp, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(12.dp))
+            AccentButton("Show all qualities (${results.sources.size})", onShowAllQualities)
+        }
+        return
+    }
+    val knowsCache = atQuality.any { it.cached != null }
+    val sources = if (knowsCache && cachedOnly) atQuality.filter { it.cached == true } else atQuality
+    if (sources.isEmpty() && atQuality.isNotEmpty()) {
         Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 "Nothing for episode $episode is cached on ${service.label} yet. " +
@@ -203,7 +222,7 @@ private fun SourceList(
                 color = Color.White, fontSize = 15.sp, textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(12.dp))
-            AccentButton("Show uncached (${results.sources.size})", onShowUncached)
+            AccentButton("Show uncached (${atQuality.size})", onShowUncached)
         }
         return
     }

@@ -24,6 +24,14 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 
+/** Null resolution shows every quality. */
+enum class QualityChoice(val label: String, val resolution: Int?) {
+    ALL("All", null),
+    UHD("4K", 2160),
+    FHD("1080p", 1080),
+    HD("720p", 720),
+}
+
 enum class AudioChoice(val key: String, val label: String) {
     SUB("sub", "Sub"),
     DUB("dub", "Dub"),
@@ -71,9 +79,16 @@ class EpisodeSearchException(message: String) : Exception(message)
 @Serializable private data class PickResponse(val index: Int? = null)
 @Serializable private data class ErrorResponse(val error: String? = null)
 
-class EpisodeSearch(context: Context, http: OkHttpClient, json: Json, private val debrid: DebridManager) {
+class EpisodeSearch(
+    context: Context,
+    http: OkHttpClient,
+    json: Json,
+    private val debrid: DebridManager,
+    private val mal: com.ricky.kanbu.data.mal.MalAuth,
+) {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-    private val client = EpisodeSearchClient(http, json, { baseUrl }, { token })
+    // The server accepts a signed-in MAL user (rate-limited per account) or the owner's token.
+    private val client = EpisodeSearchClient(http, json, { baseUrl }, { token }, { if (mal.loggedIn.value) mal.accessToken() else null })
 
     /** The build's default unless changed in Settings. */
     var baseUrl: String
@@ -85,11 +100,15 @@ class EpisodeSearch(context: Context, http: OkHttpClient, json: Json, private va
         get() = prefs.getString("token", null)?.takeIf { it.isNotBlank() } ?: DEFAULT_TOKEN
         set(value) = prefs.edit().putString("token", value.trim().ifBlank { null }).apply()
 
-    val isConfigured: Boolean get() = baseUrl.isNotBlank() && token.isNotBlank()
+    val isConfigured: Boolean get() = baseUrl.isNotBlank() && (mal.loggedIn.value || token.isNotBlank())
 
     var audio: AudioChoice
         get() = runCatching { AudioChoice.valueOf(prefs.getString("audio", null) ?: "") }.getOrDefault(AudioChoice.SUB)
         set(value) = prefs.edit().putString("audio", value.name).apply()
+
+    var quality: QualityChoice
+        get() = runCatching { QualityChoice.valueOf(prefs.getString("quality", null) ?: "") }.getOrDefault(QualityChoice.ALL)
+        set(value) = prefs.edit().putString("quality", value.name).apply()
 
     /** Only TorBox and Premiumize can say what's cached. */
     var cachedOnly: Boolean
@@ -102,7 +121,7 @@ class EpisodeSearch(context: Context, http: OkHttpClient, json: Json, private va
         set(value) = prefs.edit().putString("service", value).apply()
 
     suspend fun search(malId: Int, episode: Int, audio: AudioChoice, service: DebridService?): EpisodeResults {
-        if (!isConfigured) throw EpisodeSearchException("Set the episode search token in Settings → Debrid services")
+        if (!isConfigured) throw EpisodeSearchException("Sign in to MyAnimeList to play episodes")
         return client.search(malId, episode, audio, cacheHeaders(service))
     }
 
@@ -132,6 +151,7 @@ class EpisodeSearchClient(
     private val json: Json,
     private val baseUrl: () -> String,
     private val token: () -> String,
+    private val malToken: suspend () -> String? = { null },
 ) {
     /** Tries the romaji title first, then English and synonyms, until one finds something. */
     suspend fun search(malId: Int, episode: Int, audio: AudioChoice, cacheHeaders: Map<String, String> = emptyMap()): EpisodeResults {
@@ -166,7 +186,9 @@ class EpisodeSearchClient(
         "${baseUrl()}/$path".toHttpUrl().newBuilder().apply { query.forEach { (k, v) -> addQueryParameter(k, v) } }.build()
 
     private suspend fun call(url: HttpUrl, jsonBody: String? = null, headers: Map<String, String> = emptyMap()): String = withContext(Dispatchers.IO) {
-        val request = Request.Builder().url(url).header("Authorization", "Bearer ${token()}")
+        val mal = malToken()
+        val request = Request.Builder().url(url)
+            .apply { if (mal != null) header("X-MAL-Token", mal) else if (token().isNotBlank()) header("Authorization", "Bearer ${token()}") }
             .apply { headers.forEach { (k, v) -> header(k, v) } }
             .apply { if (jsonBody != null) post(jsonBody.toRequestBody("application/json".toMediaType())) }
             .build()
@@ -179,7 +201,7 @@ class EpisodeSearchClient(
         val message = runCatching { json.decodeFromString<ErrorResponse>(text).error }.getOrNull()
         throw EpisodeSearchException(
             when (code) {
-                401 -> "The episode search token is wrong. Check it in Settings → Debrid services."
+                401 -> message ?: "Sign in to MyAnimeList to play episodes."
                 403 -> "Your debrid service rejected its key. Reconnect it in Settings."
                 else -> message ?: "Episode search failed (HTTP $code)"
             },
