@@ -1,36 +1,29 @@
-# Kanbu
+# Kanbu: the new and improved Anyme (now deprecated) alternative
 
-An Android anime tracker for MyAnimeList, with a night-blue look inspired by the old AnYme app.
+An Android anime tracker for MyAnimeList, with looks and features inspired (actually decompiled the APK to dig them out) by the old AnYme app.
 
-## Features
+## Features of Kanbu
 
-- Your MAL list in Watching / Planned / On hold / Completed / Dropped tabs, synced with MyAnimeList
-- Search your list, plus title, advanced, seasonal and recommendation search
-- Discover: this season, schedule, top rated, popular, genre and theme rows
-- Anime pages with characters, songs, news, videos, studios and score charts
-- Romaji, English or Japanese titles
-- Stats with level, score chart and bookmarks
+- Your MAL-synced list in multiple watch-state tabs (like Planning to watch, completed, dropped, etc)
+- Both local MAL library and advanced search by multiple constraints
+- Anime pages with characters, songs, news, videos, studios, and score distribution
+- Stats with level, score chart, and bookmarks
 - Episode alerts and background sync
-- Episode notes and favourite characters, synced across your devices
-- Side menu with your MAL profile picture and an 18+ switch (swipe right to open)
-- Debrid accounts (Real-Debrid, AllDebrid, Premiumize, TorBox) with an in-app player
+- Episode notes and favourite characters, synced across your devices (through a remote server synced to your MAL account ID)
+  
+### Debrid Support
 
-### Watching with debrid
-
-- The Watch button plays the next episode through your debrid service (pick a streaming site or another service under "Pick a different site")
-- Nyaa results ranked for season, episode, sub/dub, resolution, codec and source
+- Custom minimalist in-app player with auto-skip feature for anime openings
 - TorBox and Premiumize show only sources already cached, which play straight away
 - The right episode is picked out of season batches
 
-### Player
+### Custom Minimalist Player
 
 - Skip opening / Skip ending at the right moment, using [AniSkip](https://aniskip.com) times
-- Resumes where you stopped, and marks the episode watched on MAL at 85%
-- Double-tap the left or right side to jump 10 seconds
-- Japanese audio with English subtitles by default (English audio after a dub search)
-- Open the video in VLC, MX Player or any other player
+- Resumes where you stopped, and marks the episode watched on MAL automatically
+- Open the video in VLC, MX Player, or any other player
 
-## Setup
+## Setup (if you want to self-host, otherwise download the build APK from builds)
 
 1. Register an app at https://myanimelist.net/apiconfig (type **Android**, redirect URL `kanbu://oauth`).
 2. Add the Client ID to `local.properties`:
