@@ -40,6 +40,24 @@ class Catalog(private val anilist: AniListApi, private val jikan: JikanApi, priv
         first(al { anilist.recommendations(id) }, jk { jikan.recommendations(id) }, ml { mal.recommendations(id) })
     suspend fun random(): Anime = first(al { anilist.random() }, jk { jikan.random() }, ml { mal.ranking("bypopularity").random() })
 
+    // AnYme-style Discover and Calendar rows. These need AniList's extra data; MAL fills in where it can.
+    suspend fun topTv() = first(al { anilist.topByFormat("TV") }, ml { mal.ranking("tv") })
+    suspend fun topMovies() = first(al { anilist.topByFormat("MOVIE") }, ml { mal.ranking("movie") })
+    suspend fun byGenre(genre: String) = first(al { anilist.byGenre(genre) })
+    suspend fun recentlyAired() = first(al { anilist.recentlyAired() })
+    suspend fun airingThisWeek() = first(al { anilist.airingThisWeek() })
+    suspend fun airingFor(malIds: List<Int>) = first(al { anilist.airingFor(malIds) })
+
+    // AnYme's search modes
+    suspend fun advancedSearch(filter: com.ricky.kanbu.data.anilist.SearchFilter) = first(al { anilist.advancedSearch(filter) })
+    suspend fun seasonal(season: String, year: Int, genres: Set<String>) = first(al { anilist.seasonal(season, year, genres) })
+    suspend fun genresFor(malIds: List<Int>) = first(al { anilist.genresFor(malIds) })
+    suspend fun byTag(tag: String) = first(al { anilist.byTag(tag) })
+    suspend fun byStudio(name: String) = first(al { anilist.byStudio(name) })
+    suspend fun songs(malId: Int) = first(ml { mal.songs(malId) }, jk { jikan.songs(malId) })
+    suspend fun news(malId: Int) = first(Source("malweb", true) { mal.news(malId) }, jk { jikan.news(malId) })
+    suspend fun videos(malId: Int) = first(al { anilist.videos(malId) })
+
     private suspend fun <T> first(vararg sources: Source<T>): T {
         val now = System.currentTimeMillis()
         // Healthy sources first, recently failing ones last (but still tried).

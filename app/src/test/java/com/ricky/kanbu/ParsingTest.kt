@@ -101,6 +101,51 @@ class ParsingTest {
     }
 
     @Test
+    fun titleLanguages() {
+        val t = com.ricky.kanbu.data.Titles("Sousou no Frieren", "Frieren: Beyond Journey's End", "葬送のフリーレン")
+        assertEquals("Frieren: Beyond Journey's End", t.pick(com.ricky.kanbu.data.TitleLanguage.ENGLISH))
+        assertEquals("葬送のフリーレン", t.pick(com.ricky.kanbu.data.TitleLanguage.NATIVE))
+        assertEquals(3, t.all().size)
+        assertTrue(t.matches("frieren") && t.matches("フリーレン"))
+        // Missing versions fall back to romaji, and duplicates are dropped.
+        val onlyRomaji = com.ricky.kanbu.data.Titles("Gintama", null, "")
+        assertEquals("Gintama", onlyRomaji.pick(com.ricky.kanbu.data.TitleLanguage.ENGLISH))
+        assertEquals("Gintama", onlyRomaji.pick(com.ricky.kanbu.data.TitleLanguage.NATIVE))
+        assertEquals(1, com.ricky.kanbu.data.Titles("Naruto", "Naruto", null).all().size)
+    }
+
+    @Test
+    fun malListCarriesAlternativeTitles() {
+        val page = json.decodeFromString<MalListPage>(
+            """{"data":[{"node":{"id":52991,"title":"Sousou no Frieren","alternative_titles":{"synonyms":[],"en":"Frieren: Beyond Journey's End","ja":"葬送のフリーレン"}},
+               "list_status":{"status":"watching","score":0,"num_episodes_watched":3}}]}"""
+        )
+        val node = page.data.single().node
+        assertEquals("葬送のフリーレン", node.alternativeTitles?.ja)
+        assertEquals("Frieren: Beyond Journey's End", node.alternativeTitles?.en)
+    }
+
+    @Test
+    fun levels() {
+        val start = com.ricky.kanbu.data.Level.from(0)
+        assertEquals(1, start.level); assertEquals("Newcomer", start.rank); assertEquals(53, start.xpForLevel)
+        // Exactly enough XP for level 2 rolls over to 0/56.
+        val two = com.ricky.kanbu.data.Level.from(53)
+        assertEquals(2, two.level); assertEquals(0, two.xpIntoLevel)
+        // 890 episodes, 60 completed, 5 notes, 1 favorite (the numbers in AnYme's screenshot)
+        val xp = com.ricky.kanbu.data.Level.xpOf(890, 60, 5, 1)
+        val l = com.ricky.kanbu.data.Level.from(xp)
+        assertTrue(l.level in 10..30 && l.xpIntoLevel < l.xpForLevel)
+    }
+
+    @Test
+    fun compactNumbers() {
+        val f: (Int) -> String = { com.ricky.kanbu.ui.components.compactNumber(it) }
+        assertEquals("950", f(950)); assertEquals("1.2k", f(1234)); assertEquals("12k", f(12345)); assertEquals("2.4M", f(2_400_000))
+        assertEquals("1k", f(1000))
+    }
+
+    @Test
     fun progressLabel() {
         assertEquals("7/12 (58%)", progressText(7, 12))
         assertEquals("3/?", progressText(3, null))

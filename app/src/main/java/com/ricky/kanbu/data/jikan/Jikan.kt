@@ -49,6 +49,10 @@ data class Anime(
     @SerialName("mal_id") val malId: Int,
     val title: String = "",
     @SerialName("title_english") val titleEnglish: String? = null,
+    /** Original Japanese title (kanji/kana). Jikan calls it title_japanese; AniList "native". */
+    @SerialName("title_japanese") val titleNative: String? = null,
+    /** Other names the show goes by ("Show Synonyms" in the options menu). */
+    @SerialName("title_synonyms") val synonyms: List<String> = emptyList(),
     val images: Images? = null,
     val type: String? = null,
     val episodes: Int? = null,
@@ -65,9 +69,35 @@ data class Anime(
     val broadcast: Broadcast? = null,
     val genres: List<Named> = emptyList(),
     val studios: List<Named> = emptyList(),
+    /** Official places to watch (Crunchyroll, Netflix...). Jikan's /full returns these; AniList maps its streaming links here. */
+    val streaming: List<StreamLink> = emptyList(),
+    // AniList-only extras (Jikan and MAL never send these keys, so they stay empty there).
+    /** Wide header image for the anime page. */
+    @SerialName("kanbu_banner") val bannerUrl: String? = null,
+    /** Next (or, in schedules, the listed) episode and when it airs, in epoch seconds. */
+    @SerialName("kanbu_next_episode") val nextEpisode: Int? = null,
+    @SerialName("kanbu_next_airing_at") val nextAiringAt: Long? = null,
+    /** Sequels, prequels, side stories... */
+    @SerialName("kanbu_related") val related: List<RelatedAnime> = emptyList(),
+    /** How many AniList users gave each score 1..10 (empty when unknown). */
+    @SerialName("kanbu_score_distribution") val scoreDistribution: List<Int> = emptyList(),
 ) {
     val imageUrl: String? get() = images?.jpg?.largeImageUrl ?: images?.jpg?.imageUrl
 }
+
+@Serializable
+data class RelatedAnime(val relation: String = "", val entry: AnimeRef)
+
+@Serializable
+data class StreamLink(
+    val name: String = "",
+    val url: String = "",
+    // AniList extras for the service picker (Jikan doesn't send these)
+    @SerialName("kanbu_language") val language: String? = null,
+    @SerialName("kanbu_notes") val notes: String? = null,
+    @SerialName("kanbu_icon") val icon: String? = null,
+    @SerialName("kanbu_color") val color: String? = null,
+)
 
 @Serializable
 data class CharacterRole(
@@ -99,6 +129,8 @@ data class AnimeRef(
     @SerialName("mal_id") val malId: Int,
     val title: String = "",
     val images: Images? = null,
+    @SerialName("kanbu_title_english") val titleEnglish: String? = null,
+    @SerialName("kanbu_title_native") val titleNative: String? = null,
 ) {
     val imageUrl: String? get() = images?.jpg?.largeImageUrl ?: images?.jpg?.imageUrl
 }
@@ -108,6 +140,12 @@ class JikanHttpException(val code: Int) : Exception("Jikan returned HTTP $code")
 // ---- API ----
 
 /** Read-only anime data from Jikan v4. Throttled to stay under Jikan's 3 requests/second limit. */
+@Serializable
+data class JikanThemes(val openings: List<String> = emptyList(), val endings: List<String> = emptyList())
+
+@Serializable
+data class JikanNews(val title: String = "", val url: String = "", val date: String = "", val excerpt: String = "", val images: Images? = null)
+
 class JikanApi(private val http: OkHttpClient, private val json: Json) {
 
     private val base = "https://api.jikan.moe/v4"
@@ -132,6 +170,14 @@ class JikanApi(private val http: OkHttpClient, private val json: Json) {
     suspend fun characters(id: Int): List<CharacterRole> = list("/anime/$id/characters")
     suspend fun recommendations(id: Int): List<Recommendation> = list("/anime/$id/recommendations")
     suspend fun random(): Anime = single("/random/anime")
+    suspend fun songs(id: Int): List<com.ricky.kanbu.data.Song> =
+        single<JikanThemes>("/anime/$id/themes").let { t ->
+            t.openings.map { com.ricky.kanbu.data.Song(true, it) } + t.endings.map { com.ricky.kanbu.data.Song(false, it) }
+        }
+    suspend fun news(id: Int): List<com.ricky.kanbu.data.NewsItem> =
+        list<JikanNews>("/anime/$id/news").map {
+            com.ricky.kanbu.data.NewsItem(it.title, it.url, it.images?.jpg?.imageUrl, it.excerpt, it.date.take(10))
+        }
 
     private suspend inline fun <reified T> list(path: String): List<T> =
         json.decodeFromString<JikanList<T>>(get(path)).data

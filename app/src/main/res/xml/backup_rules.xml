@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debrid sign-ins stay on this phone: they're never copied into backups. -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="kanbu_debrid.xml" />
+</full-backup-content>

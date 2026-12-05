@@ -47,6 +47,7 @@ data class MalListItem(
 data class MalNode(
     val id: Int,
     val title: String = "",
+    @SerialName("alternative_titles") val alternativeTitles: MalAltTitles? = null,
     @SerialName("main_picture") val mainPicture: MalPicture? = null,
     @SerialName("num_episodes") val numEpisodes: Int = 0,
     @SerialName("media_type") val mediaType: String? = null,
@@ -191,7 +192,7 @@ class MalApi(private val http: OkHttpClient, private val json: Json, private val
     /** The whole anime list, following MAL's paging. */
     suspend fun myList(): List<MalListItem> {
         val items = mutableListOf<MalListItem>()
-        var url: String? = "$base/users/@me/animelist?fields=list_status,num_episodes,media_type,status&limit=1000&nsfw=true"
+        var url: String? = "$base/users/@me/animelist?fields=list_status,num_episodes,media_type,status,alternative_titles&limit=1000&nsfw=true"
         while (url != null) {
             val page = json.decodeFromString<MalListPage>(call(Request.Builder().url(url)))
             items += page.data

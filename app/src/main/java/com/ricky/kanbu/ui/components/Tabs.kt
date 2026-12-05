@@ -10,9 +10,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.ricky.kanbu.ui.theme.Kanbu
 
-/** AnYme-style tab bar: navy background, thick white indicator, faded inactive labels. */
+/**
+ * AnYme 11's tab bar: 40dp tall, upper-case letter-spaced labels, white when selected,
+ * faded otherwise, and a thick white indicator the full width of the tab.
+ */
 @Composable
 fun KanbuTabs(titles: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     ScrollableTabRow(
@@ -20,13 +24,13 @@ fun KanbuTabs(titles: List<String>, selected: Int, onSelect: (Int) -> Unit, modi
         modifier = modifier,
         containerColor = Kanbu.Background,
         contentColor = Color.White,
-        edgePadding = 8.dp,
+        edgePadding = 0.dp,
         divider = {},
         indicator = { positions ->
             if (selected < positions.size) {
                 TabRowDefaults.SecondaryIndicator(
                     modifier = Modifier.tabIndicatorOffset(positions[selected]),
-                    height = 4.dp,
+                    height = 5.dp,
                     color = Color.White,
                 )
             }
@@ -38,7 +42,7 @@ fun KanbuTabs(titles: List<String>, selected: Int, onSelect: (Int) -> Unit, modi
                 onClick = { onSelect(index) },
                 selectedContentColor = Color.White,
                 unselectedContentColor = Kanbu.TabInactive,
-                text = { Text(title, fontWeight = FontWeight.Bold) },
+                text ={ Text(title.uppercase(), fontWeight = FontWeight.Bold, fontSize = 15.sp, letterSpacing = 1.2.sp, maxLines = 1) },
             )
         }
     }

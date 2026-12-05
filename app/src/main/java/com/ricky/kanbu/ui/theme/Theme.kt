@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalTextApi::class)
+
 package com.ricky.kanbu.ui.theme
 
 import androidx.compose.material3.MaterialTheme
@@ -5,24 +7,34 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.ricky.kanbu.R
 import com.ricky.kanbu.data.ListStatus
 
-/** Night-blue palette taken from AnYme's AppThemeDark (res/values/colors.xml of the original app). */
+/** Colours measured from AnYme 11.990 (pixel samples) and its resources. */
 object Kanbu {
-    val Background = Color(0xFF111A29)   // custom_background
-    val Card = Color(0xFF172233)         // card_background
+    val Background = Color(0xFF111A29)    // page, toolbar, tabs, bottom bar
+    val Card = Color(0xFF172233)          // section cards, list rows
     val CardRaised = Color(0xFF1E2C42)
-    val Accent = Color(0xFF42A5F5)       // theme_NightBlue_accent
-    val Reddish = Color(0xFFE64263)      // reddish
-    val Heart = Color(0xFFFF5E5C)        // textview_anime_fav
-    val Badge = Color(0xD3000000)        // textview_user_score
-    val Text = Color(0xE0FFFFFF)         // textColor_light_mode
+    val Accent = Color(0xFF42A5F5)        // selected nav item, chip outlines, links
+    val Primary = Color(0xFF2196F3)       // filled buttons
+    val Secondary = Color(0xFF333D4C)     // the "+1" style button
+    val Reddish = Color(0xFFE64263)
+    val Heart = Color(0xFFFF5E5C)
+    val Badge = Color(0xD3000000)         // badges on covers
+    val Text = Color(0xE0FFFFFF)
     val TextDim = Color(0x99FFFFFF)
     val TabInactive = Color(0x90FFFFFF)
-    val Divider = Color(0x50808080)      // line_separator_dark_mode
+    val NavInactive = Color(0xFF606265)
+    val Divider = Color(0x50808080)
+    val Warning = Color(0xFFF5B042)       // "Try Kanon"-style highlight card
+    val OnWarning = Color(0xFF3A2A06)
     val Green = Color(0xFF66BB6A)
     val Amber = Color(0xFFFFCA28)
     val Grey = Color(0xFF90A4AE)
@@ -36,10 +48,18 @@ object Kanbu {
     }
 }
 
+/** Google Sans (SIL OFL 1.1, from github.com/google/fonts), AnYme's typeface. One variable font file. */
+val GoogleSans = FontFamily(
+    Font(R.font.google_sans, FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
+    Font(R.font.google_sans, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500))),
+    Font(R.font.google_sans, FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600))),
+    Font(R.font.google_sans, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700))),
+)
+
 private val colors = darkColorScheme(
-    primary = Kanbu.Accent,
+    primary = Kanbu.Primary,
     onPrimary = Color.White,
-    secondary = Kanbu.Reddish,
+    secondary = Kanbu.Accent,
     onSecondary = Color.White,
     background = Kanbu.Background,
     onBackground = Kanbu.Text,
@@ -54,15 +74,22 @@ private val colors = darkColorScheme(
     error = Kanbu.Reddish,
 )
 
+private fun style(size: Int, weight: FontWeight = FontWeight.Normal, line: Int = 0) =
+    TextStyle(fontFamily = GoogleSans, fontWeight = weight, fontSize = size.sp, lineHeight = if (line > 0) line.sp else (size * 1.35).sp)
+
 private val typography = Typography(
-    headlineSmall = TextStyle(fontWeight = FontWeight.Bold, fontSize = 22.sp),
-    titleLarge = TextStyle(fontWeight = FontWeight.Bold, fontSize = 20.sp),
-    titleMedium = TextStyle(fontWeight = FontWeight.Bold, fontSize = 16.sp),
-    titleSmall = TextStyle(fontWeight = FontWeight.Bold, fontSize = 14.sp),
-    bodyLarge = TextStyle(fontSize = 15.sp, lineHeight = 22.sp),
-    bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
-    bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 16.sp),
-    labelLarge = TextStyle(fontWeight = FontWeight.Bold, fontSize = 14.sp),
+    displaySmall = style(28, FontWeight.Bold),
+    headlineMedium = style(24, FontWeight.Bold),
+    headlineSmall = style(22, FontWeight.Bold),
+    titleLarge = style(20, FontWeight.Bold),       // toolbar titles, section headers ("Top Anime")
+    titleMedium = style(17, FontWeight.Bold),
+    titleSmall = style(14, FontWeight.Bold),
+    bodyLarge = style(15),
+    bodyMedium = style(14),
+    bodySmall = style(12),
+    labelLarge = style(14, FontWeight.Bold),
+    labelMedium = style(12, FontWeight.Medium),
+    labelSmall = style(11, FontWeight.Medium),
 )
 
 @Composable

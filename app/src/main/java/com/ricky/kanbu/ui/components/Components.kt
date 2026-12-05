@@ -2,12 +2,17 @@
 
 package com.ricky.kanbu.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,21 +20,27 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,15 +49,16 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -97,56 +109,285 @@ fun LoadingBox(modifier: Modifier = Modifier) {
     }
 }
 
+/** AnYme's error state: a centred message with a filled RETRY button under it. */
 @Composable
 fun ErrorBox(message: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
-    Column(
-        modifier.fillMaxWidth().padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(message, color = Kanbu.TextDim, textAlign = TextAlign.Center)
+    Column(modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(message, color = Color.White, fontSize = 15.sp, textAlign = TextAlign.Center)
         Spacer(Modifier.height(12.dp))
-        AccentButton("Try again", onRetry)
+        AccentButton("Retry", onRetry)
     }
 }
 
+/** AnYme's empty state: centred text, optionally with a button (LOGIN, etc.). */
 @Composable
-fun EmptyState(title: String, body: String, modifier: Modifier = Modifier) {
+fun EmptyState(
+    title: String,
+    body: String,
+    modifier: Modifier = Modifier,
+    action: String? = null,
+    onAction: () -> Unit = {},
+) {
     Column(
         modifier.fillMaxSize().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text(title, style = MaterialTheme.typography.titleMedium, color = Kanbu.Text, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(6.dp))
-        Text(body, color = Kanbu.TextDim, textAlign = TextAlign.Center)
+        if (title.isNotBlank()) {
+            Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(6.dp))
+        }
+        Text(body, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, lineHeight = 21.sp)
+        if (action != null) {
+            Spacer(Modifier.height(16.dp))
+            AccentButton(action, onAction)
+        }
     }
 }
 
+/** Filled blue button with bold upper-case label (AnYme's LOGIN / RETRY). */
 @Composable
-fun AccentButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = Kanbu.Accent) {
+fun AccentButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = Kanbu.Primary, enabled: Boolean = true) {
     Button(
         onClick = onClick,
         modifier = modifier,
+        enabled = enabled,
         shape = RoundedCornerShape(4.dp),
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
         colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = Color.White),
-    ) { Text(text, fontWeight = FontWeight.Bold) }
+    ) { Text(text.uppercase(), fontWeight = FontWeight.Bold, letterSpacing = 1.sp, fontSize = 14.sp) }
 }
 
+/** Outlined blue button (AnYme's REGISTER / ADD TO PROFILE). */
 @Composable
-fun ScreenTitle(text: String, modifier: Modifier = Modifier, actions: @Composable () -> Unit = {}) {
+fun OutlineAccentButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    leading: (@Composable () -> Unit)? = null,
+) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(4.dp),
+        border = BorderStroke(2.dp, Kanbu.Accent),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+    ) {
+        if (leading != null) {
+            leading(); Spacer(Modifier.width(8.dp))
+        }
+        Text(text.uppercase(), fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp, fontSize = 15.sp, modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
+    }
+}
+
+// ---- Toolbar ----
+
+/** Opens the side menu; provided by the root so every screen's hamburger works. */
+val LocalOpenDrawer = staticCompositionLocalOf<() -> Unit> { {} }
+
+/** AnYme's 56dp toolbar: hamburger (or back), 20sp bold title, actions on the right. */
+@Composable
+fun KanbuTopBar(
+    title: String,
+    modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    val openDrawer = LocalOpenDrawer.current
     Row(
-        modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
+        modifier.fillMaxWidth().height(56.dp).background(Kanbu.Background),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text, style = MaterialTheme.typography.titleLarge, color = Color.White, modifier = Modifier.weight(1f))
+        IconButton(onClick = { onBack?.invoke() ?: openDrawer() }, modifier = Modifier.size(56.dp)) {
+            Icon(
+                if (onBack != null) Icons.AutoMirrored.Filled.ArrowBack else Icons.Filled.Menu,
+                contentDescription = if (onBack != null) "Back" else "Open menu",
+                tint = Color.White,
+            )
+        }
+        Spacer(Modifier.width(16.dp))
+        Text(
+            title,
+            style = MaterialTheme.typography.titleLarge,
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
         actions()
     }
 }
 
-// ---- Anime card, after AnYme's cardview_anime_main_classic ----
+/** Upper-case text action in the toolbar (AnYme's TODAY / OPTIONS / INFO). */
+@Composable
+fun ToolbarTextAction(text: String, onClick: () -> Unit) {
+    Text(
+        text.uppercase(),
+        color = Color.White,
+        fontWeight = FontWeight.Bold,
+        fontSize = 14.sp,
+        letterSpacing = 0.5.sp,
+        modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 14.dp),
+    )
+}
 
-data class CardBadge(val text: String, val color: Color)
+// ---- Section cards (Discover, anime page) ----
 
+/**
+ * AnYme's section card: #172233, 12dp from the screen edge, big bold title with an optional
+ * underlined link on the right ("View All", "More Information").
+ */
+@Composable
+fun SectionCard(
+    title: String,
+    modifier: Modifier = Modifier,
+    link: String? = null,
+    onLink: () -> Unit = {},
+    horizontalMargin: Dp = 12.dp,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier
+            .padding(horizontal = horizontalMargin, vertical = 6.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(6.dp))
+            .background(Kanbu.Card)
+            .padding(bottom = 12.dp),
+    ) {
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.weight(1f))
+            if (link != null) LinkText(link, onLink)
+        }
+        content()
+    }
+}
+
+/** Underlined white link text (AnYme's "View All", "Pick a different site"). */
+@Composable
+fun LinkText(text: String, onClick: () -> Unit, color: Color = Color.White) {
+    Text(
+        text,
+        color = color,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.Medium,
+        textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline,
+        modifier = Modifier.clickable(onClick = onClick).padding(vertical = 4.dp),
+    )
+}
+
+/** Rounded outline chip (AnYme's TV / Upcoming / Airing / Movies and genre chips). */
+@Composable
+fun OutlineChip(text: String, onClick: () -> Unit, selected: Boolean = false, small: Boolean = false) {
+    Text(
+        text,
+        color = Color.White,
+        fontWeight = FontWeight.Bold,
+        fontSize = if (small) 14.sp else 16.sp,
+        modifier = Modifier
+            .height(if (small) 30.dp else 32.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(if (selected) Kanbu.Accent.copy(alpha = 0.25f) else Color.Transparent)
+            .border(2.dp, Kanbu.Accent, RoundedCornerShape(4.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = if (small) 4.dp else 5.dp),
+    )
+}
+
+// ---- Cover cards ----
+
+data class CardBadge(val text: String, val color: Color = Kanbu.Badge)
+
+/**
+ * AnYme 11's cover card: 105x165 cover with a dark badge in the top-right corner (TV, "2h ago"),
+ * two-line title, then a small footer line (★ score, EP 11, 7/12...).
+ */
+@Composable
+fun CoverCard(
+    title: String,
+    imageUrl: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    width: Dp? = 105.dp,
+    badge: CardBadge? = null,
+    bottomBadge: CardBadge? = null,
+    score: String? = null,
+    footer: String? = null,
+    favorite: Boolean = false,
+) {
+    Column(
+        (if (width != null) modifier.width(width) else modifier.fillMaxWidth())
+            .clip(RoundedCornerShape(4.dp))
+            .clickable(onClick = onClick),
+    ) {
+        Box(Modifier.fillMaxWidth().aspectRatio(105f / 165f).clip(RoundedCornerShape(4.dp)).background(Kanbu.CardRaised)) {
+            AsyncImage(imageUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            if (badge != null) {
+                Text(
+                    badge.text,
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(3.dp)
+                        .clip(RoundedCornerShape(6.dp)).background(badge.color)
+                        .padding(horizontal = 7.dp, vertical = 3.dp),
+                )
+            }
+            if (bottomBadge != null) {
+                Text(
+                    bottomBadge.text,
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.align(Alignment.BottomStart).padding(4.dp)
+                        .clip(RoundedCornerShape(3.dp)).background(bottomBadge.color)
+                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                )
+            }
+            if (favorite) {
+                Icon(
+                    Icons.Filled.Favorite, null, tint = Color.White,
+                    modifier = Modifier.align(Alignment.TopStart).padding(4.dp).size(22.dp)
+                        .clip(RoundedCornerShape(50)).background(Kanbu.Heart).padding(4.dp),
+                )
+            }
+        }
+        Text(
+            title,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            color = Color.White,
+            maxLines = 2,
+            minLines = 2,
+            lineHeight = 18.sp,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 3.dp, end = 3.dp, top = 6.dp),
+        )
+        if (score != null || footer != null) {
+            Row(Modifier.padding(start = 3.dp, top = 4.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (score != null) {
+                    Icon(Icons.Filled.Star, null, tint = Color.White, modifier = Modifier.size(13.dp))
+                    Spacer(Modifier.width(3.dp))
+                    Text(score, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+                if (footer != null) {
+                    if (score != null) Spacer(Modifier.width(8.dp))
+                    Text(footer, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+/** A horizontal row of cover cards inside a section card. */
+@Composable
+fun <T> CoverRow(items: List<T>, key: (T) -> Any, card: @Composable (T) -> Unit) {
+    LazyRow(contentPadding = PaddingValues(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(items, key = key) { card(it) }
+    }
+}
+
+/** Kept for screens that show a grid of cards. */
 @Composable
 fun AnimeCard(
     title: String,
@@ -157,81 +398,10 @@ fun AnimeCard(
     badge: CardBadge? = null,
     subtitle: String? = null,
     favorite: Boolean = false,
-) {
-    Card(
-        onClick = onClick,
-        modifier = modifier,
-        shape = RoundedCornerShape(2.dp),
-        colors = CardDefaults.cardColors(containerColor = Kanbu.Card),
-        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
-    ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(0.7f).background(Kanbu.CardRaised)) {
-            AsyncImage(
-                model = imageUrl,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-            if (score != null) {
-                Row(
-                    Modifier
-                        .align(Alignment.TopStart)
-                        .padding(4.dp)
-                        .clip(RoundedCornerShape(5.dp))
-                        .background(Kanbu.Badge)
-                        .padding(horizontal = 7.dp, vertical = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Filled.Star, null, tint = Color.White, modifier = Modifier.size(12.dp))
-                    Spacer(Modifier.size(3.dp))
-                    Text(score, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-            if (favorite) {
-                Box(
-                    Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(4.dp)
-                        .clip(RoundedCornerShape(5.dp))
-                        .background(Kanbu.Heart)
-                        .padding(horizontal = 7.dp, vertical = 3.dp),
-                ) { Icon(Icons.Filled.Favorite, null, tint = Color.White, modifier = Modifier.size(13.dp)) }
-            }
-            if (badge != null) {
-                Text(
-                    badge.text,
-                    color = Color.White,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(4.dp)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(badge.color)
-                        .padding(horizontal = 5.dp, vertical = 2.dp),
-                )
-            }
-        }
-        Text(
-            title,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
-            color = Kanbu.Text,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 5.dp),
-        )
-        Text(
-            subtitle ?: "",
-            fontSize = 12.sp,
-            fontStyle = FontStyle.Italic,
-            color = Kanbu.TextDim,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 6.dp, end = 6.dp, bottom = 6.dp),
-        )
-    }
-}
+) = CoverCard(
+    title = title, imageUrl = imageUrl, onClick = onClick, modifier = modifier, width = null,
+    badge = badge, score = score, footer = subtitle, favorite = favorite,
+)
 
 @Composable
 fun <T> CardGrid(
@@ -242,21 +412,56 @@ fun <T> CardGrid(
     card: @Composable (T) -> Unit,
 ) {
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 120.dp),
+        columns = GridCells.Adaptive(minSize = 105.dp),
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(8.dp),
+        contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (header != null) {
-            item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { header() }
-        }
+        if (header != null) item(span = { GridItemSpan(maxLineSpan) }) { header() }
         items(items, key = key) { card(it) }
     }
 }
+
+/** Kept for older screens; same look as the toolbar title. */
+@Composable
+fun ScreenTitle(text: String, modifier: Modifier = Modifier, actions: @Composable RowScope.() -> Unit = {}) =
+    KanbuTopBar(text, modifier, actions = actions)
+
+// ---- Formatting ----
 
 /** "7/12 (58%)" like AnYme's progress line. */
 fun progressText(watched: Int, total: Int?): String =
     if (total != null && total > 0) "$watched/$total (${watched * 100 / total}%)" else "$watched/?"
 
-fun formatScore(score: Double?): String? = score?.let { String.format(java.util.Locale.US, "%.1f", it) }
+/** "9.13" from MAL/Jikan, "9.0" from AniList (whole percent scores). */
+fun formatScore(score: Double?): String? = score?.let {
+    val two = String.format(java.util.Locale.US, "%.2f", it)
+    if (two.endsWith("0")) two.dropLast(1) else two
+}
+
+/** "2h ago", "3d ago" (AnYme's "0d ago" badge). */
+fun timeAgo(epochSeconds: Long): String {
+    val minutes = (System.currentTimeMillis() / 1000 - epochSeconds).coerceAtLeast(0) / 60
+    return when {
+        minutes < 60 -> "${minutes}m ago"
+        minutes < 48 * 60 -> "${minutes / 60}h ago"
+        else -> "${minutes / 1440}d ago"
+    }
+}
+
+/** AnYme's countdown: "2d 4h 12m" until, or "3h 5m ago" after. */
+fun countdown(epochSeconds: Long): String {
+    var diff = epochSeconds - System.currentTimeMillis() / 1000
+    val past = diff < 0
+    if (past) diff = -diff
+    val d = diff / 86400
+    val h = diff % 86400 / 3600
+    val m = diff % 3600 / 60
+    val text = buildString {
+        if (d > 0) append("${d}d ")
+        if (d > 0 || h > 0) append("${h}h ")
+        append("${m}m")
+    }
+    return if (past) "$text ago" else "in $text"
+}

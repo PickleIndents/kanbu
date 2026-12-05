@@ -1,18 +1,22 @@
 package com.ricky.kanbu
 
+import com.ricky.kanbu.data.AppSettings
 import android.app.Application
 import android.content.Context
 import androidx.room.Room
 import com.ricky.kanbu.data.Catalog
 import com.ricky.kanbu.data.KanonRepository
 import com.ricky.kanbu.data.LibraryRepository
+import com.ricky.kanbu.data.alerts.EpisodeAlerts
 import com.ricky.kanbu.data.anilist.AniListApi
 import com.ricky.kanbu.data.jikan.JikanApi
 import com.ricky.kanbu.data.local.KanbuDatabase
 import com.ricky.kanbu.data.local.MIGRATION_1_2
+import com.ricky.kanbu.data.local.MIGRATION_2_3
 import com.ricky.kanbu.data.mal.MalApi
 import com.ricky.kanbu.data.mal.MalAuth
 import com.ricky.kanbu.data.mal.MalCatalog
+import com.ricky.kanbu.data.sync.BackgroundSync
 import com.ricky.kanbu.data.sync.SyncApi
 import com.ricky.kanbu.data.sync.SyncRepository
 import kotlinx.serialization.json.Json
@@ -28,6 +32,9 @@ class KanbuApp : Application() {
         container = AppContainer(this)
         // Pick up notes and favourites changed on other devices.
         container.sync.requestSync(immediate = true)
+        EpisodeAlerts.createChannel(this)
+        // Every few hours while the app is closed: new-episode alerts, plus syncing when signed in to MAL.
+        BackgroundSync.schedulePeriodic(this)
     }
 }
 
@@ -46,15 +53,21 @@ class AppContainer(context: Context) {
     }
 
     private val db = Room.databaseBuilder(context, KanbuDatabase::class.java, "kanbu.db")
-        .addMigrations(MIGRATION_1_2)
+        .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
         .build()
 
+    val settings = AppSettings(context)
     val auth = MalAuth(context, http, json)
     val catalog = Catalog(AniListApi(http, json), JikanApi(http, json), MalCatalog(http, json, auth.clientId))
     val mal = MalApi(http, json, auth)
-    val library = LibraryRepository(db.libraryDao(), mal, auth)
+    private val appContext = context.applicationContext
+    private val catchUp: () -> Unit = { if (auth.loggedIn.value) BackgroundSync.scheduleCatchUp(appContext) }
+
+    val library = LibraryRepository(db.libraryDao(), mal, auth, onUnsentChange = catchUp)
     val sync = SyncRepository(context, SyncApi(http, json, BuildConfig.SYNC_BASE_URL), auth, db.noteDao(), db.favoriteDao())
-    val kanon = KanonRepository(db.noteDao(), db.favoriteDao(), sync)
+    val kanon = KanonRepository(db.noteDao(), db.favoriteDao(), sync, onChange = catchUp)
+    val alerts = EpisodeAlerts(context, http, json)
+    val debrid = com.ricky.kanbu.data.debrid.DebridManager(context, http, json)
 }
 
 fun Context.appContainer(): AppContainer = (applicationContext as KanbuApp).container

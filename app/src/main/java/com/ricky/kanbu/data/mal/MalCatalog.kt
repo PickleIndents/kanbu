@@ -1,5 +1,7 @@
 package com.ricky.kanbu.data.mal
 
+import com.ricky.kanbu.data.NewsItem
+import com.ricky.kanbu.data.Song
 import com.ricky.kanbu.data.jikan.Anime
 import com.ricky.kanbu.data.jikan.AnimeRef
 import com.ricky.kanbu.data.jikan.Broadcast
@@ -19,6 +21,35 @@ import java.net.URLEncoder
 import java.time.LocalDate
 
 // ---- Models for MAL's public (Client ID only) endpoints ----
+
+@Serializable
+data class MalTheme(val text: String = "")
+
+@Serializable
+data class MalThemes(
+    @SerialName("opening_themes") val openings: List<MalTheme> = emptyList(),
+    @SerialName("ending_themes") val endings: List<MalTheme> = emptyList(),
+)
+
+/** Pulls the articles out of a MAL "/anime/{id}/_/news" page. */
+internal fun parseNews(html: String): List<NewsItem> {
+    fun clean(s: String) = s.replace(Regex("<[^>]+>"), "")
+        .replace("&amp;", "&").replace("&quot;", "\"").replace("&#039;", "'").replace("&lt;", "<").replace("&gt;", ">")
+        .replace("&nbsp;", " ").replace(Regex("\\s+"), " ").trim()
+    return html.split("<div class=\"clearfix\"><div class=\"picSurround").drop(1).mapNotNull { block ->
+        val link = Regex("<a href=\"(/news/\\d+)\"><strong>(.*?)</strong>", RegexOption.DOT_MATCHES_ALL).find(block) ?: return@mapNotNull null
+        val image = Regex("data-src=\"([^\"]+)\"").find(block)?.groupValues?.get(1)?.replace("/r/50x78/", "/r/200x312/")
+        val excerpt = Regex("<p>(.*?)<a href=\"/news/\\d+\">read more", RegexOption.DOT_MATCHES_ALL).find(block)?.groupValues?.get(1)
+        val date = Regex("<p class=\"lightLink spaceit\">(.*?) by ", RegexOption.DOT_MATCHES_ALL).find(block)?.groupValues?.get(1)
+        NewsItem(
+            title = clean(link.groupValues[2]),
+            url = "https://myanimelist.net" + link.groupValues[1],
+            image = image,
+            excerpt = clean(excerpt.orEmpty()).removeSuffix("...").trim() + "…",
+            date = clean(date.orEmpty()),
+        )
+    }
+}
 
 @Serializable
 data class MalCatalogPage(val data: List<MalCatalogItem> = emptyList())
@@ -48,7 +79,7 @@ data class MalAnime(
 )
 
 @Serializable
-data class MalAltTitles(val en: String? = null)
+data class MalAltTitles(val en: String? = null, val ja: String? = null, val synonyms: List<String> = emptyList())
 
 @Serializable
 data class MalSeason(val year: Int? = null, val season: String? = null)
@@ -94,6 +125,26 @@ class MalCatalog(private val http: OkHttpClient, private val json: Json, private
     }
 
     suspend fun anime(id: Int): Anime = fetch<MalAnime>("/anime/$id?fields=$detailFields").toAnime()
+
+    suspend fun songs(id: Int): List<Song> {
+        val a = fetch<MalThemes>("/anime/$id?fields=opening_themes,ending_themes")
+        return a.openings.map { Song(true, it.text) } + a.endings.map { Song(false, it.text) }
+    }
+
+    /** MAL has no news API, so this reads the show's news page (what Jikan does too). */
+    suspend fun news(id: Int): List<NewsItem> = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url("https://myanimelist.net/anime/$id/_/news")
+            .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) Kanbu").build()
+        val html = try {
+            http.newCall(request).execute().use { r ->
+                if (!r.isSuccessful) throw MalException("MyAnimeList returned HTTP ${r.code}")
+                r.body?.string().orEmpty()
+            }
+        } catch (e: IOException) {
+            throw MalException("Couldn't reach MyAnimeList")
+        }
+        parseNews(html)
+    }
 
     suspend fun recommendations(id: Int): List<Recommendation> =
         fetch<MalAnime>("/anime/$id?fields=recommendations").recommendations.map { rec ->
@@ -154,6 +205,8 @@ internal fun MalAnime.toAnime(): Anime {
         malId = id,
         title = title,
         titleEnglish = alternativeTitles?.en?.takeIf { it.isNotBlank() },
+        titleNative = alternativeTitles?.ja?.takeIf { it.isNotBlank() },
+        synonyms = alternativeTitles?.synonyms.orEmpty().filter { it.isNotBlank() },
         images = Images(ImageSet(mainPicture?.medium, mainPicture?.large)),
         type = type,
         episodes = numEpisodes.takeIf { it > 0 },

@@ -28,6 +28,9 @@ data class LibraryEntry(
     val airing: Boolean,
     val updatedAt: Long,
     val dirty: Boolean = false,
+    /** Other title versions (v3). [title] is romaji. */
+    val titleEnglish: String? = null,
+    val titleNative: String? = null,
 )
 
 /** A show removed locally that MyAnimeList hasn't been told about yet. */
@@ -189,9 +192,17 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
     }
 }
 
+/** v2 -> v3: English and Japanese titles for shows on your list. */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE library ADD COLUMN titleEnglish TEXT")
+        db.execSQL("ALTER TABLE library ADD COLUMN titleNative TEXT")
+    }
+}
+
 @Database(
     entities = [LibraryEntry::class, PendingDelete::class, EpisodeNote::class, FavoriteCharacter::class],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class KanbuDatabase : RoomDatabase() {

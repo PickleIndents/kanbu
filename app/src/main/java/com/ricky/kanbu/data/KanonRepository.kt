@@ -15,6 +15,8 @@ class KanonRepository(
     private val notes: NoteDao,
     private val favorites: FavoriteDao,
     private val sync: SyncRepository,
+    /** Called after every change, so it still goes out if the app is closed before the in-app sync runs. */
+    private val onChange: () -> Unit = {},
 ) {
     fun notesFor(animeId: Int): Flow<List<EpisodeNote>> = notes.forAnime(animeId)
     fun allNotes(): Flow<List<EpisodeNote>> = notes.all()
@@ -39,21 +41,25 @@ class KanonRepository(
             )
         )
         sync.requestSync()
+        onChange()
     }
 
     suspend fun deleteNote(animeId: Int, episode: Int) {
         notes.softDelete(animeId, episode, System.currentTimeMillis())
         sync.requestSync()
+        onChange()
     }
 
     suspend fun addFavorite(characterId: Int, animeId: Int, animeTitle: String, name: String, imageUrl: String?) {
         val now = System.currentTimeMillis()
         favorites.upsert(FavoriteCharacter(characterId, animeId, animeTitle, name, imageUrl, createdAt = now, updatedAt = now))
         sync.requestSync()
+        onChange()
     }
 
     suspend fun removeFavorite(characterId: Int) {
         favorites.softDelete(characterId, System.currentTimeMillis())
         sync.requestSync()
+        onChange()
     }
 }

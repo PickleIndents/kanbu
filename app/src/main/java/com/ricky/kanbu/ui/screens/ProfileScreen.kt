@@ -1,5 +1,9 @@
 package com.ricky.kanbu.ui.screens
 
+import com.ricky.kanbu.data.TitleLanguage
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.RadioButton
 import android.content.Intent
 import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -48,15 +52,19 @@ import com.ricky.kanbu.BuildConfig
 import com.ricky.kanbu.appContainer
 import com.ricky.kanbu.data.ListStatus
 import com.ricky.kanbu.data.mal.MalAuth
+import com.ricky.kanbu.data.sync.BackgroundSync
 import com.ricky.kanbu.ui.components.AccentButton
-import com.ricky.kanbu.ui.components.ScreenTitle
+import com.ricky.kanbu.ui.components.KanbuTopBar
+import com.ricky.kanbu.data.alerts.EpisodeAlerts
+import android.os.Build
+import android.provider.Settings
 import com.ricky.kanbu.ui.theme.Kanbu
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun ProfileScreen() {
+fun ProfileScreen(onBack: () -> Unit = {}) {
     val context = LocalContext.current
     val app = remember { context.appContainer() }
     val scope = rememberCoroutineScope()
@@ -75,7 +83,7 @@ fun ProfileScreen() {
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        ScreenTitle("Profile")
+        KanbuTopBar("Settings", onBack = onBack)
 
         Panel {
             Text("MyAnimeList", style = MaterialTheme.typography.titleMedium, color = Color.White)
@@ -108,7 +116,7 @@ fun ProfileScreen() {
                         Spacer(Modifier.size(12.dp))
                         Column {
                             Text(username ?: "Signed in", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp)
-                            Text("Changes sync automatically", color = Kanbu.TextDim, fontSize = 13.sp)
+                            Text("Syncs automatically, also every ${BackgroundSync.INTERVAL_HOURS} hours in the background", color = Kanbu.TextDim, fontSize = 13.sp)
                         }
                     }
                     Spacer(Modifier.height(12.dp))
@@ -139,6 +147,9 @@ fun ProfileScreen() {
         }
 
         if (loggedIn) CloudSyncPanel()
+        TitlesPanel()
+        NotificationsPanel()
+        DebridPanel()
 
         Panel {
             Text("Your list", style = MaterialTheme.typography.titleMedium, color = Color.White)
@@ -258,6 +269,70 @@ private fun CloudSyncPanel() {
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel", color = Kanbu.TextDim) } },
         )
+    }
+}
+
+/** Which version of each show's title the app shows. The others stay one tap away behind the ▼ button. */
+@Composable
+private fun TitlesPanel() {
+    val context = LocalContext.current
+    val app = remember { context.appContainer() }
+    val current by app.settings.titleLanguage.collectAsState()
+    Panel {
+        Text("Titles", style = MaterialTheme.typography.titleMedium, color = Color.White)
+        Text("Shown everywhere in the app. Tap ▼ next to a title to see and copy the others.", color = Kanbu.TextDim, fontSize = 13.sp)
+        Spacer(Modifier.height(6.dp))
+        TitleLanguage.entries.forEach { lang ->
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).clickable { app.settings.setTitleLanguage(lang) }.padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(
+                    selected = lang == current,
+                    onClick = { app.settings.setTitleLanguage(lang) },
+                    colors = RadioButtonDefaults.colors(selectedColor = Kanbu.Accent, unselectedColor = Kanbu.TextDim),
+                )
+                Column {
+                    Text(lang.label, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(lang.example, color = Kanbu.TextDim, fontSize = 13.sp)
+                }
+            }
+        }
+        Text(
+            "If a show has no English or Japanese title, its romaji title is shown.",
+            color = Kanbu.TextDim, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp),
+        )
+    }
+}
+
+/** New-episode notifications (EpisodeAlerts runs in the background worker, signed in or not). */
+@Composable
+private fun NotificationsPanel() {
+    val context = LocalContext.current
+    var enabled by remember { mutableStateOf(EpisodeAlerts.isEnabled(context)) }
+    Panel {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("New episode notifications", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                Text("For shows you're watching or planning, and any show you ring the bell on", color = Kanbu.TextDim, fontSize = 13.sp)
+            }
+            Switch(
+                checked = enabled,
+                onCheckedChange = { on ->
+                    enabled = on
+                    EpisodeAlerts.setEnabled(context, on)
+                    // On Android 13+ the system setting has to allow notifications too.
+                    if (on && Build.VERSION.SDK_INT >= 33 && !EpisodeAlerts.canNotify(context)) {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                            )
+                        }
+                    }
+                },
+                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Kanbu.Accent),
+            )
+        }
     }
 }
 

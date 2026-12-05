@@ -29,10 +29,13 @@ class LibraryRepository(
     private val dao: LibraryDao,
     private val mal: MalApi,
     private val auth: MalAuth,
+    /** Called when a change couldn't be sent to MAL yet, so it can be retried in the background. */
+    private val onUnsentChange: () -> Unit = {},
 ) {
     fun byStatus(status: ListStatus): Flow<List<LibraryEntry>> = dao.byStatus(status.key)
     fun observeAll(): Flow<List<LibraryEntry>> = dao.observeAll()
     fun observe(animeId: Int): Flow<LibraryEntry?> = dao.observe(animeId)
+    suspend fun all(): List<LibraryEntry> = dao.all()
 
     suspend fun add(anime: Anime, status: ListStatus) {
         val existing = dao.get(anime.malId)
@@ -44,6 +47,8 @@ class LibraryRepository(
             LibraryEntry(
                 animeId = anime.malId,
                 title = anime.title,
+                titleEnglish = anime.titleEnglish ?: existing?.titleEnglish,
+                titleNative = anime.titleNative ?: existing?.titleNative,
                 imageUrl = anime.imageUrl,
                 type = anime.type,
                 totalEpisodes = anime.episodes,
@@ -71,13 +76,21 @@ class LibraryRepository(
         save(entry.copy(watched = clamped, status = status))
     }
 
+    /** "Sync Incorrect Episodes": takes the show's current episode count and sends the entry to MAL again. */
+    suspend fun fixEpisodes(entry: LibraryEntry, total: Int?) {
+        val t = total?.takeIf { it > 0 } ?: entry.totalEpisodes
+        save(entry.copy(totalEpisodes = t, watched = if (t != null && t > 0) entry.watched.coerceAtMost(t) else entry.watched))
+    }
+
     suspend fun setScore(entry: LibraryEntry, score: Int) = save(entry.copy(score = score.coerceIn(0, 10)))
 
     suspend fun remove(animeId: Int) {
         dao.delete(animeId)
         dao.addPendingDelete(PendingDelete(animeId))
         if (auth.loggedIn.value) {
-            runCatching { mal.delete(animeId) }.onSuccess { dao.clearPendingDelete(animeId) }
+            runCatching { mal.delete(animeId) }
+                .onSuccess { dao.clearPendingDelete(animeId) }
+                .onFailure { onUnsentChange() }
         }
     }
 
@@ -87,6 +100,7 @@ class LibraryRepository(
         if (auth.loggedIn.value) {
             runCatching { mal.updateStatus(dirty.animeId, dirty.status, dirty.watched, dirty.score) }
                 .onSuccess { dao.upsert(dirty.copy(dirty = false)) }
+                .onFailure { onUnsentChange() }
         }
     }
 
@@ -111,6 +125,8 @@ class LibraryRepository(
             LibraryEntry(
                 animeId = item.node.id,
                 title = item.node.title,
+                titleEnglish = item.node.alternativeTitles?.en?.takeIf { it.isNotBlank() } ?: old?.titleEnglish,
+                titleNative = item.node.alternativeTitles?.ja?.takeIf { it.isNotBlank() } ?: old?.titleNative,
                 imageUrl = item.node.mainPicture?.large ?: item.node.mainPicture?.medium ?: old?.imageUrl,
                 type = item.node.mediaType?.uppercase() ?: old?.type,
                 totalEpisodes = item.node.numEpisodes.takeIf { it > 0 } ?: old?.totalEpisodes,
