@@ -293,6 +293,8 @@ fun DebridPanel() {
     val app = remember { context.appContainer() }
     val connected by app.debrid.connected.collectAsState()
     var connecting by remember { mutableStateOf<DebridService?>(null) }
+    var editingSearch by remember { mutableStateOf(false) }
+    var searchConfigured by remember { mutableStateOf(app.episodes.isConfigured) }
     Column(
         Modifier.padding(horizontal = 10.dp, vertical = 5.dp).fillMaxWidth().clip(RoundedCornerShape(2.dp)).background(Kanbu.Card).padding(14.dp),
     ) {
@@ -317,10 +319,57 @@ fun DebridPanel() {
                 else TextButton(onClick = { connecting = s }) { Text("Connect", color = Kanbu.Accent) }
             }
         }
+        // The anime-search Worker that finds episodes for "Play with debrid" on anime pages
+        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Episode search", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    if (searchConfigured) "Ready · finds episodes to play from anime pages" else "Add your token to play episodes from anime pages",
+                    color = Kanbu.TextDim, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            TextButton(onClick = { editingSearch = true }) { Text(if (searchConfigured) "Change" else "Set up", color = Kanbu.Accent) }
+        }
     }
     connecting?.let { s ->
         if (s.usesCode) CodeSignInDialog(s) { connecting = null } else KeySignInDialog(s) { connecting = null }
     }
+    if (editingSearch) EpisodeSearchDialog { editingSearch = false; searchConfigured = app.episodes.isConfigured }
+}
+
+/** The episode search Worker's address and API token. */
+@Composable
+private fun EpisodeSearchDialog(onDone: () -> Unit) {
+    val context = LocalContext.current
+    val app = remember { context.appContainer() }
+    var url by remember { mutableStateOf(app.episodes.baseUrl) }
+    var token by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDone,
+        containerColor = Kanbu.Card,
+        title = { Text("Episode search", color = Color.White) },
+        text = {
+            Column {
+                Text(
+                    "Kanbu finds episodes through your anime-search Worker. Paste the API_TOKEN you set on it." +
+                        if (app.episodes.token.isNotBlank()) " Leave the token empty to keep the current one." else "",
+                    color = Kanbu.Text,
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text("Worker address") }, singleLine = true)
+                OutlinedTextField(value = token, onValueChange = { token = it }, label = { Text("API token") }, singleLine = true)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = url.startsWith("https://") || url.startsWith("http://"), onClick = {
+                app.episodes.baseUrl = url
+                if (token.isNotBlank()) app.episodes.token = token
+                Toast.makeText(context, "Episode search saved", Toast.LENGTH_SHORT).show()
+                onDone()
+            }) { Text("Save", color = Kanbu.Accent) }
+        },
+        dismissButton = { TextButton(onClick = onDone) { Text("Cancel", color = Kanbu.TextDim) } },
+    )
 }
 
 /** Real-Debrid / AllDebrid: show a code, open the site to approve it, and wait. */

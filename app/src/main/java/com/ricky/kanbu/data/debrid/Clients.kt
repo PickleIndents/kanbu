@@ -1,6 +1,7 @@
 package com.ricky.kanbu.data.debrid
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -48,6 +49,9 @@ private fun JsonObject.bool(key: String): Boolean? = (this[key] as? JsonPrimitiv
 private fun JsonObject.arr(key: String): List<JsonElement> = (this[key] as? JsonArray).orEmpty()
 
 private fun isMagnet(link: String) = link.trim().startsWith("magnet:", ignoreCase = true)
+private fun isVideoPath(path: String?) = path?.substringAfterLast('.', "")?.lowercase()?.let { it in VIDEO_EXTENSIONS } == true
+private val RD_FAILED = setOf("error", "magnet_error", "virus", "dead")
+private fun label(status: String) = status.replace('_', ' ').replaceFirstChar { it.uppercase() }
 private fun epochOf(iso: String?): Long? = iso?.let { runCatching { Instant.parse(it).epochSecond }.getOrNull() }
 
 // ---- Real-Debrid: device-code sign-in with the public open-source client id ----
@@ -164,6 +168,39 @@ class RealDebridClient(private val http: OkHttpClient, private val json: Json, p
     }
 
     override suspend fun delete(item: DebridItem) { api("/torrents/delete/${item.id}", "DELETE") }
+
+    private suspend fun info(id: String): JsonObject = json.parseToJsonElement(api("/torrents/info/$id")).jsonObject
+
+    override suspend fun prepare(magnet: String, infoHash: String): Prepared {
+        val hash = infoHash.lowercase()
+        val existing = json.parseToJsonElement(api("/torrents?limit=200")).jsonArray.mapNotNull { it.obj() }
+            .firstOrNull { it.str("hash")?.lowercase() == hash }
+        val id = existing?.str("id")
+            ?: json.parseToJsonElement(api("/torrents/addMagnet", "POST", form("magnet" to magnet))).jsonObject.str("id")
+            ?: throw DebridException("Real-Debrid didn't add the torrent")
+        var t = info(id)
+        for (i in 0 until 4) {
+            if (t.str("status") != "magnet_conversion") break
+            delay(1000)
+            t = info(id)
+        }
+        if (t.str("status") == "waiting_files_selection") {
+            // Only the videos: subtitles and extras would each need their own link.
+            val videos = t.arr("files").mapNotNull { it.obj() }.filter { isVideoPath(it.str("path")) }.mapNotNull { it.long("id") }
+            api("/torrents/selectFiles/$id", "POST", form("files" to videos.joinToString(",").ifEmpty { "all" }))
+            // Cached torrents are "downloaded" within a second or two.
+            for (i in 0 until 5) {
+                delay(if (i == 0) 500L else 1000L)
+                t = info(id)
+                if (t.str("status") == "downloaded" || (t.str("status") ?: "") in RD_FAILED) break
+            }
+        }
+        val status = t.str("status") ?: ""
+        if (status in RD_FAILED) throw DebridException("Real-Debrid: ${label(status).lowercase()}")
+        if (status != "downloaded") return Prepared.Pending(label(status), ((t.double("progress") ?: 0.0) / 100).toFloat())
+        return Prepared.Ready(files(DebridItem(id, t.str("filename") ?: "", t.long("bytes") ?: 0, 1f, "Downloaded", true)))
+    }
+
 }
 
 // ---- AllDebrid: PIN sign-in ----
@@ -250,6 +287,18 @@ class AllDebridClient(private val http: OkHttpClient, private val json: Json, pr
     }
 
     override suspend fun delete(item: DebridItem) { call("/v4/magnet/delete", form("id" to item.id)) }
+
+    override suspend fun prepare(magnet: String, infoHash: String): Prepared {
+        // Uploading a magnet that's already in the account returns the same id.
+        val m = call("/v4/magnet/upload", form("magnets[]" to magnet)).arr("magnets").firstOrNull()?.obj()
+            ?: throw DebridException("AllDebrid didn't add the torrent")
+        m["error"].obj()?.let { throw DebridException("AllDebrid: ${it.str("message")}") }
+        val id = m.str("id") ?: throw DebridException("AllDebrid didn't add the torrent")
+        if (m.bool("ready") == true) return Prepared.Ready(files(DebridItem(id, m.str("name") ?: "", m.long("size") ?: 0, 1f, "Ready", true)))
+        val item = items().firstOrNull { it.id == id }
+        if (item?.ready == true) return Prepared.Ready(files(item))
+        return Prepared.Pending(item?.status?.ifBlank { null } ?: "Queued", item?.progress ?: 0f)
+    }
 }
 
 // ---- Premiumize: API key ----
@@ -313,6 +362,25 @@ class PremiumizeClient(private val http: OkHttpClient, private val json: Json, p
     }
 
     override suspend fun delete(item: DebridItem) { call("/transfer/delete", body = form("id" to item.id)) }
+
+    override suspend fun prepare(magnet: String, infoHash: String): Prepared {
+        // Cached (or finished in your cloud): direct links straight away.
+        val direct = runCatching { call("/transfer/directdl", body = form("src" to magnet)) }.getOrNull()
+        val files = direct?.arr("content").orEmpty().mapNotNull { it.obj() }.mapNotNull { c ->
+            c.str("link")?.let { DebridFile(c.str("path")?.substringAfterLast('/') ?: "File", c.long("size") ?: 0, it) }
+        }
+        if (files.isNotEmpty()) return Prepared.Ready(files)
+        val hash = infoHash.lowercase()
+        val existing = call("/transfer/list").arr("transfers").mapNotNull { it.obj() }
+            .firstOrNull { it.str("src")?.lowercase()?.contains(hash) == true }
+        if (existing == null) {
+            call("/transfer/create", body = form("src" to magnet))
+            return Prepared.Pending("Queued", 0f)
+        }
+        val status = existing.str("status") ?: ""
+        if (status == "error") throw DebridException("Premiumize: ${existing.str("message") ?: "the transfer failed"}")
+        return Prepared.Pending(label(existing.str("message") ?: status), (existing.double("progress") ?: 0.0).toFloat())
+    }
 }
 
 // ---- TorBox: API key; torrents and web downloads ----
@@ -377,5 +445,32 @@ class TorBoxClient(private val http: OkHttpClient, private val json: Json, priva
             put("operation", "delete")
         }.toString().toRequestBody("application/json".toMediaType())
         call(if (item.extra == "webdl") "/webdl/controlwebdownload" else "/torrents/controltorrent", body)
+    }
+
+    private suspend fun torrent(id: String): JsonObject? = call("/torrents/mylist?id=$id&bypass_cache=true")["data"].obj()
+    private fun finished(t: JsonObject?) =
+        t != null && (t.bool("download_finished") == true || t.bool("download_present") == true) && t.arr("files").isNotEmpty()
+
+    override suspend fun prepare(magnet: String, infoHash: String): Prepared {
+        val hash = infoHash.lowercase()
+        var t = (call("/torrents/mylist?bypass_cache=true")["data"] as? JsonArray).orEmpty().mapNotNull { it.obj() }
+            .firstOrNull { it.str("hash")?.lowercase() == hash }
+        if (t == null) {
+            val body = MultipartBody.Builder().setType(MultipartBody.FORM)
+                .addFormDataPart("magnet", magnet).addFormDataPart("seed", "3").build() // 3 = don't seed
+            val id = call("/torrents/createtorrent", body)["data"].obj()?.str("torrent_id") ?: throw DebridException("TorBox didn't add the torrent")
+            t = torrent(id)
+            // Cached torrents finish within a second or two.
+            for (i in 0 until 4) {
+                if (finished(t)) break
+                delay(if (i == 0) 500L else 1000L)
+                t = torrent(id)
+            }
+        }
+        val id = t?.str("id") ?: throw DebridException("TorBox lost the torrent")
+        if (!finished(t)) return Prepared.Pending(label(t.str("download_state") ?: "Queued"), (t.double("progress") ?: 0.0).toFloat())
+        return Prepared.Ready(t.arr("files").mapNotNull { it.obj() }.map { f ->
+            DebridFile(f.str("short_name") ?: f.str("name")?.substringAfterLast('/') ?: "file", f.long("size") ?: 0, "torrent:$id:${f.str("id")}")
+        })
     }
 }

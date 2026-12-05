@@ -68,6 +68,7 @@ class AppContainer(context: Context) {
     val kanon = KanonRepository(db.noteDao(), db.favoriteDao(), sync, onChange = catchUp)
     val alerts = EpisodeAlerts(context, http, json)
     val debrid = com.ricky.kanbu.data.debrid.DebridManager(context, http, json)
+    val episodes = com.ricky.kanbu.data.search.EpisodeSearch(context, http, json, debrid)
 }
 
 fun Context.appContainer(): AppContainer = (applicationContext as KanbuApp).container

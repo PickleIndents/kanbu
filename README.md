@@ -13,6 +13,7 @@ An Android anime tracker for MyAnimeList, with a night-blue look inspired by the
 - Episode alerts and background sync
 - Episode notes and favourite characters, synced across your devices
 - Debrid accounts (Real-Debrid, AllDebrid, Premiumize, TorBox) with an in-app player
+- Play any episode from an anime page: Nyaa search ranked for season, sub/dub and quality, cached sources first
 
 ## Setup
 
@@ -23,7 +24,14 @@ An Android anime tracker for MyAnimeList, with a night-blue look inspired by the
    mal.clientId=your_client_id_here
    ```
 
-3. Build with JDK 17 and the Android SDK (platform 35):
+3. Optional, for playing episodes: add your [anime-search](../README.md) Worker's token (or enter it in Settings → Debrid services):
+
+   ```
+   search.token=your_worker_api_token
+   search.baseUrl=https://anime-search.your-subdomain.workers.dev
+   ```
+
+4. Build with JDK 17 and the Android SDK (platform 35):
 
    ```powershell
    .\gradlew.bat assembleDebug

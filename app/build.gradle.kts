@@ -15,6 +15,10 @@ val localProps = Properties().apply {
 val malClientId: String = localProps.getProperty("mal.clientId", "").trim()
 // Notes and favourites sync server (kanbu-sync Worker). Override with sync.baseUrl in local.properties.
 val syncBaseUrl: String = localProps.getProperty("sync.baseUrl", "https://kanbu-sync.kanbusync.workers.dev").trim()
+// Episode search (anime-search Worker). The token is a secret: set search.token in local.properties
+// (never in git), or leave it out and enter it in the app under Settings → Debrid services.
+val searchBaseUrl: String = localProps.getProperty("search.baseUrl", "https://anime-search.kanbusync.workers.dev").trim()
+val searchToken: String = localProps.getProperty("search.token", "").trim()
 
 android {
     namespace = "com.ricky.kanbu"
@@ -24,10 +28,12 @@ android {
         applicationId = "com.ricky.kanbu"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.5.0"
+        versionCode = 6
+        versionName = "0.6.0"
         buildConfigField("String", "MAL_CLIENT_ID", "\"$malClientId\"")
         buildConfigField("String", "SYNC_BASE_URL", "\"$syncBaseUrl\"")
+        buildConfigField("String", "SEARCH_BASE_URL", "\"$searchBaseUrl\"")
+        buildConfigField("String", "SEARCH_TOKEN", "\"$searchToken\"")
     }
 
     // Release builds are signed with your own key (paths and passwords in local.properties, never in git),

@@ -154,13 +154,14 @@ fun DetailScreen(
     onSettings: () -> Unit,
     onOpenGenre: (String) -> Unit = {},
     onOpenStudio: (String) -> Unit = {},
+    onPlay: (url: String, title: String) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
     val app = remember { context.appContainer() }
     val state = rememberLoad(animeId) { app.catalog.anime(animeId) }
 
     when (val load = state.load) {
-        is Load.Ok -> DetailContent(load.value, onBack, onOpenAnime, onSettings, onOpenGenre, onOpenStudio)
+        is Load.Ok -> DetailContent(load.value, onBack, onOpenAnime, onSettings, onOpenGenre, onOpenStudio, onPlay)
         else -> Column(Modifier.fillMaxSize()) {
             com.ricky.kanbu.ui.components.KanbuTopBar("", onBack = onBack)
             LoadContent(state) {}
@@ -178,11 +179,14 @@ private fun DetailContent(
     onSettings: () -> Unit,
     onOpenGenre: (String) -> Unit,
     onOpenStudio: (String) -> Unit,
+    onPlay: (url: String, title: String) -> Unit,
 ) {
     val context = LocalContext.current
     val app = remember { context.appContainer() }
     val scope = rememberCoroutineScope()
     val entry by app.library.observe(anime.malId).collectAsState(initial = null)
+    val debridServices by app.debrid.connected.collectAsState()
+    var playEpisode by remember { mutableStateOf<Int?>(null) }
     val loggedIn by app.auth.loggedIn.collectAsState()
     val notes by app.kanon.notesFor(anime.malId).collectAsState(initial = emptyList())
     val favoriteIds by app.kanon.favoriteIds().collectAsState(initial = emptyList())
@@ -295,6 +299,26 @@ private fun DetailContent(
                                     colors = ButtonDefaults.buttonColors(containerColor = Kanbu.Secondary, contentColor = Color.White),
                                 ) { Text("+1", fontWeight = FontWeight.Bold, fontSize = 16.sp) }
                             }
+                        }
+                    }
+                }
+                // Play with debrid: find the episode through episode search and stream it
+                if (debridServices.isNotEmpty()) item {
+                    val watched = entry?.watched ?: 0
+                    val total = anime.episodes?.takeIf { it > 0 }
+                    val next = (watched + 1).let { n -> if (total != null) n.coerceAtMost(total) else n }
+                    SectionCard("Play with debrid", horizontalMargin = 7.dp) {
+                        Button(
+                            onClick = { playEpisode = next },
+                            modifier = Modifier.padding(horizontal = 7.dp).fillMaxWidth().height(52.dp),
+                            shape = RoundedCornerShape(4.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Kanbu.Primary, contentColor = Color.White),
+                        ) {
+                            Icon(Icons.Filled.PlayArrow, null, tint = Color.Black)
+                            Text(
+                                "EPISODE $next", fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp, fontSize = 15.sp,
+                                textAlign = TextAlign.Center, modifier = Modifier.weight(1f), maxLines = 1,
+                            )
                         }
                     }
                 }
@@ -584,6 +608,17 @@ private fun DetailContent(
             onDismiss = { dialog = null },
         )
         null -> Unit
+    }
+    playEpisode?.let { ep ->
+        PlayEpisodeDialog(
+            malId = anime.malId,
+            showTitle = shownTitle,
+            startEpisode = ep,
+            totalEpisodes = anime.episodes?.takeIf { it > 0 },
+            onPlay = { url, title -> playEpisode = null; onPlay(url, title) },
+            onSettings = { playEpisode = null; onSettings() },
+            onDismiss = { playEpisode = null },
+        )
     }
 }
 

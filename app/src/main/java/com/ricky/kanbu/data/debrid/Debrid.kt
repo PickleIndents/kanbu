@@ -50,6 +50,13 @@ sealed interface AddResult {
     data class Unlocked(val files: List<DebridFile>) : AddResult
 }
 
+/** A torrent made ready to play: its files, or how far the service has got downloading it. */
+sealed interface Prepared {
+    data class Ready(val files: List<DebridFile>) : Prepared
+    /** Not cached: the service is downloading it. [progress] is 0..1. */
+    data class Pending(val status: String, val progress: Float) : Prepared
+}
+
 /** The code you approve on the service's site while Kanbu waits ("device" sign-in). */
 data class DeviceCode(val userCode: String, val verifyUrl: String, val intervalSeconds: Int, val expiresInSeconds: Int, val state: Map<String, String>)
 
@@ -66,6 +73,11 @@ interface DebridClient {
     /** Adds a magnet link, or unlocks a hoster link. */
     suspend fun add(link: String): AddResult
     suspend fun delete(item: DebridItem)
+    /**
+     * Adds a torrent (or finds it already in your account), waits a few seconds for cached ones,
+     * and returns its files once the service has them.
+     */
+    suspend fun prepare(magnet: String, infoHash: String): Prepared
 }
 
 /**
