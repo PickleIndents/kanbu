@@ -69,11 +69,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-/**
- * Fallback when AniSkip has no times for the episode: an anime opening is 1:30 including its
- * title card, so 85 s skips the song; the button shows during the first 6 minutes (cold opens
- * push the opening back).
- */
+/** AniSkip fallback: openings run ~1:30 with the title card, so 85 s skips the song; cold opens need the 6-minute window. */
 private const val INTRO_SKIP_MS = 85_000L
 private const val INTRO_WINDOW_MS = 6 * 60_000L
 private const val DOUBLE_TAP_SEEK_MS = 10_000L
@@ -81,16 +77,7 @@ private const val DOUBLE_TAP_SEEK_MS = 10_000L
 private const val WATCHED_FRACTION = 0.85
 private const val PLAYER_PREFS = "kanbu_player"
 
-/**
- * Full-screen player for a debrid stream: landscape, system bars hidden, the screen kept on.
- *
- * On top of ExoPlayer's controls: double-tap either side to jump 10 s, "Skip opening" / "Skip ending"
- * buttons while those play (times from AniSkip; a plain "Skip intro +1:25" when it has none),
- * Japanese audio with English subtitles picked by default (English audio after a dub search),
- * resume where you stopped, and, for episodes found from an anime page ([animeId] and [episode]
- * set), your MAL progress moves to that episode once you're 85% through.
- * "Open in another app" hands the stream to VLC, MX Player or any video player.
- */
+/** MAL progress moves to [episode] at 85% only when [animeId] and [episode] are set. */
 @OptIn(UnstableApi::class)
 @Composable
 fun PlayerScreen(url: String, title: String, animeId: Int = 0, episode: Int = 0, onBack: () -> Unit) {
@@ -108,10 +95,9 @@ fun PlayerScreen(url: String, title: String, animeId: Int = 0, episode: Int = 0,
     var position by remember { mutableLongStateOf(0L) }
     var markedWatched by remember { mutableStateOf(false) }
     var playerView by remember { mutableStateOf<PlayerView?>(null) }
-    // Double-tap feedback: which side (-1 left, 1 right) and a counter so repeated taps re-trigger it.
+    // Side: -1 left, 1 right; the tick lets repeated taps re-trigger the feedback.
     var seekSide by remember { mutableIntStateOf(0) }
     var seekTick by remember { mutableIntStateOf(0) }
-    // Opening/ending times from AniSkip, for episodes played from an anime page.
     var skipTimes by remember { mutableStateOf<SkipTimes?>(null) }
     LaunchedEffect(animeId, episode) {
         if (animeId > 0 && episode > 0) skipTimes = app.aniSkip.times(animeId, episode)
@@ -119,7 +105,6 @@ fun PlayerScreen(url: String, title: String, animeId: Int = 0, episode: Int = 0,
 
     val player = remember {
         ExoPlayer.Builder(context).build().apply {
-            // Default tracks: Japanese audio + English subtitles, or English audio after a dub search.
             val dub = tracksForEpisode && app.episodes.audio == AudioChoice.DUB
             trackSelectionParameters = trackSelectionParameters.buildUpon().apply {
                 if (dub) {
@@ -161,13 +146,11 @@ fun PlayerScreen(url: String, title: String, animeId: Int = 0, episode: Int = 0,
         player.seekTo((player.currentPosition + deltaMs).coerceIn(0L, dur))
     }
 
-    // Saved position on resume
     LaunchedEffect(Unit) {
         val saved = prefs.getLong(resumeKey, 0L)
         if (saved > 10_000L) Toast.makeText(context, "Resuming at ${formatTime(saved)}", Toast.LENGTH_SHORT).show()
     }
 
-    // Every second: track the position, save it every 5 s, and mark the episode watched at 85%.
     LaunchedEffect(player) {
         var ticks = 0
         while (true) {
@@ -189,7 +172,6 @@ fun PlayerScreen(url: String, title: String, animeId: Int = 0, episode: Int = 0,
         }
     }
 
-    // Hide the double-tap feedback shortly after the last tap.
     LaunchedEffect(seekTick) {
         if (seekTick > 0) {
             delay(650)
@@ -241,8 +223,7 @@ fun PlayerScreen(url: String, title: String, animeId: Int = 0, episode: Int = 0,
             modifier = Modifier.fillMaxSize(),
         )
 
-        // Double-tap zones on the left and right thirds, clear of the title bar, the centre
-        // play/pause buttons and the bottom time bar. A single tap shows or hides the controls.
+        // Padding keeps the double-tap zones clear of the title bar, centre buttons and time bar.
         Row(Modifier.fillMaxSize().padding(top = 64.dp, bottom = 96.dp)) {
             listOf(-1, 0, 1).forEach { side ->
                 val zone = Modifier.weight(if (side == 0) 0.3f else 0.35f).fillMaxHeight()
@@ -276,7 +257,6 @@ fun PlayerScreen(url: String, title: String, animeId: Int = 0, episode: Int = 0,
             }
         }
 
-        // Title bar shows and hides with the player's controls.
         if (controlsVisible || error != null) {
             Row(Modifier.fillMaxWidth().background(Color(0x88000000)).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
@@ -288,8 +268,7 @@ fun PlayerScreen(url: String, title: String, animeId: Int = 0, episode: Int = 0,
             }
         }
 
-        // Skip buttons. With AniSkip times: "Skip opening"/"Skip ending" only while those play,
-        // controls up or not. Without: "Skip intro +1:25" while the controls are up, early on.
+        // With AniSkip times, skip buttons show only while those parts play; otherwise "Skip intro" early on with controls up.
         val skip = skipTimes
         val skipButton: Pair<String, Long>? = when {
             error != null -> null
@@ -324,7 +303,6 @@ fun PlayerScreen(url: String, title: String, animeId: Int = 0, episode: Int = 0,
     }
 }
 
-/** 754000 -> "12:34", 3754000 -> "1:02:34" */
 private fun formatTime(ms: Long): String {
     val s = ms / 1000
     return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)

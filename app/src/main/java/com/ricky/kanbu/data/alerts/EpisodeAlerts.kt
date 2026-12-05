@@ -26,13 +26,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
-/** An episode that aired for a show on the user's list. */
 data class AiredEpisode(val animeId: Int, val title: String, val episode: Int, val airedAt: Long)
 
-/**
- * "Episode N of X is out" notifications for shows the user is watching (or plans to watch).
- * Runs from the background worker: asks AniList which episodes aired since the last check.
- */
 class EpisodeAlerts(context: Context, private val http: OkHttpClient, private val json: Json) {
 
     companion object {
@@ -47,10 +42,7 @@ class EpisodeAlerts(context: Context, private val http: OkHttpClient, private va
         fun permissionAsked(context: Context) = prefs(context).getBoolean("permission_asked", false)
         fun markPermissionAsked(context: Context) = prefs(context).edit().putBoolean("permission_asked", true).apply()
 
-        /**
-         * Per-show bell. Shows you're watching or planning are on by default ([onList] = true);
-         * any show can be turned on (even if it's not on your list) or off.
-         */
+        /** Per-show bell: on by default for shows being watched or planned; any show can be toggled. */
         fun isSubscribed(context: Context, malId: Int, onList: Boolean): Boolean {
             val p = prefs(context)
             val id = malId.toString()
@@ -69,7 +61,7 @@ class EpisodeAlerts(context: Context, private val http: OkHttpClient, private va
         private fun explicitlyOn(context: Context): Set<Int> =
             prefs(context).getStringSet("bell_on", emptySet())!!.mapNotNull { it.toIntOrNull() }.toSet()
 
-        /** True when Android lets the app post notifications (always below Android 13). */
+        /** Always true below Android 13. */
         fun canNotify(context: Context): Boolean =
             Build.VERSION.SDK_INT < 33 ||
                 ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
@@ -87,7 +79,7 @@ class EpisodeAlerts(context: Context, private val http: OkHttpClient, private va
     private val appContext = context.applicationContext
     private val prefs = prefs(appContext)
 
-    /** Checks for new episodes and posts notifications. Returns how many were posted. */
+    /** Returns how many notifications were posted. */
     suspend fun check(library: List<LibraryEntry>): Int {
         val now = System.currentTimeMillis() / 1000
         val last = prefs.getLong("last_check", 0L)
@@ -108,7 +100,7 @@ class EpisodeAlerts(context: Context, private val http: OkHttpClient, private va
             }
             .associate { it.animeId to it.watched }
             .toMutableMap()
-        // Shows with the bell on that aren't on the list (or are completed/dropped): count from episode 0.
+        // Bell-on shows not on the list (or completed/dropped) count from episode 0.
         explicitlyOn(appContext).forEach { id -> if (id !in watchedById) watchedById[id] = if (id in byId) byId.getValue(id).watched else 0 }
         if (watchedById.isEmpty()) {
             prefs.edit().putLong("last_check", now).apply()
@@ -118,9 +110,8 @@ class EpisodeAlerts(context: Context, private val http: OkHttpClient, private va
         val from = maxOf(last, now - MAX_LOOKBACK_MS / 1000)
         val aired = airedBetween(from, now).filter { ep ->
             val watched = watchedById[ep.animeId] ?: return@filter false
-            ep.episode > watched // already watched it: no point telling them
+            ep.episode > watched
         }
-        // One notification per show, for its newest episode.
         val newest = aired.groupBy { it.animeId }.mapNotNull { (_, eps) -> eps.maxByOrNull { it.episode } }
         if (canNotify(appContext)) newest.forEach { notify(it) }
 
@@ -188,8 +179,6 @@ class EpisodeAlerts(context: Context, private val http: OkHttpClient, private va
         }
     }
 }
-
-// ---- AniList airing schedule response ----
 
 @Serializable
 private data class AiringResponse(val data: AiringPageData? = null)

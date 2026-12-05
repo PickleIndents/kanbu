@@ -139,7 +139,6 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
-        // AnYme ran full-screen: hide the status bar (swipe down to peek at it).
         WindowCompat.getInsetsController(window, window.decorView).apply {
             hide(WindowInsetsCompat.Type.statusBars())
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -148,7 +147,7 @@ class MainActivity : ComponentActivity() {
         handleOAuthRedirect(intent)
         handleNotificationTap(intent)
 
-        // Android 13+: ask once for permission to show new-episode notifications.
+        // Android 13+ needs runtime permission for notifications; ask once.
         if (Build.VERSION.SDK_INT >= 33 && EpisodeAlerts.isEnabled(this) && !EpisodeAlerts.canNotify(this) && !EpisodeAlerts.permissionAsked(this)) {
             EpisodeAlerts.markPermissionAsked(this)
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -180,7 +179,7 @@ class MainActivity : ComponentActivity() {
                 .onSuccess {
                     Toast.makeText(this@MainActivity, "Signed in. Bringing in your list…", Toast.LENGTH_SHORT).show()
                     val sync = app.library.sync()
-                    // Fresh notes/favourites session for this MAL account (also pulls notes from other devices).
+                    // Starts a fresh notes/favourites session for this account (also pulls notes from other devices).
                     val notes = app.sync.onMalSignIn()
                     BackgroundSync.schedulePeriodic(this@MainActivity)
                     val message = sync.fold(
@@ -196,7 +195,6 @@ class MainActivity : ComponentActivity() {
 
 private data class Tab(val route: String, val label: String, val icon: ImageVector, val selectedIcon: ImageVector)
 
-/** AnYme 11's bottom bar: Home, Bookmarks (Kanbu: Favorites), Discover, Calendar, Stats. */
 private val tabs = listOf(
     Tab("home", "Home", Icons.Outlined.Home, Icons.Filled.Home),
     Tab("favorites", "Favorites", Icons.Outlined.FavoriteBorder, Icons.Filled.Favorite),
@@ -214,7 +212,6 @@ private fun KanbuRoot(pendingAnime: Int?, onPendingHandled: () -> Unit) {
     val titleLanguage by LocalContext.current.appContainer().settings.titleLanguage.collectAsState()
     val scope = rememberCoroutineScope()
     val openAnime: (Int) -> Unit = { id -> nav.navigate("anime/$id") }
-    // AnYme's "How do you want to explore Anime?" chooser, opened by every search button.
     var chooser by remember { mutableStateOf(false) }
     if (chooser) SearchChooserDialog(onPick = { mode -> chooser = false; nav.navigate(mode.route) }, onDismiss = { chooser = false })
 
@@ -226,7 +223,6 @@ private fun KanbuRoot(pendingAnime: Int?, onPendingHandled: () -> Unit) {
         }
     }
 
-    // Back closes the side menu first, like AnYme.
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
 
     LaunchedEffect(pendingAnime) {
@@ -256,9 +252,9 @@ private fun KanbuRoot(pendingAnime: Int?, onPendingHandled: () -> Unit) {
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 bottomBar = { if (tabs.any { it.route == route }) BottomBar(route, goTab) },
             ) { padding ->
-                // Screens without the bottom bar keep clear of the system navigation buttons themselves.
+                // Without the bottom bar, the screen must keep clear of the system navigation bar itself.
                 val showBottomBar = tabs.any { it.route == route }
-                // A fixed gap above every screen's top bar (the status bar is hidden); the player stays full-screen.
+                // Fixed gap under the hidden status bar; the player stays full-screen.
                 val topGap = if (route?.startsWith("player") == true) 0.dp else 24.dp
                 NavHost(nav, startDestination = "home", modifier = Modifier.padding(padding).padding(top = topGap).then(if (showBottomBar) Modifier else Modifier.navigationBarsPadding())) {
                     composable("home") { HomeScreen(openAnime, onSettings = { nav.navigate("settings") }, onSearch = { chooser = true }, onSearchList = { nav.navigate("localsearch?search=true") }) }
@@ -356,7 +352,6 @@ private fun KanbuRoot(pendingAnime: Int?, onPendingHandled: () -> Unit) {
     }
 }
 
-/** 56dp bar; selected item in AnYme blue, others grey, no pill indicator. */
 @Composable
 private fun BottomBar(route: String?, onSelect: (String) -> Unit) {
     Row(
@@ -380,7 +375,6 @@ private fun BottomBar(route: String?, onSelect: (String) -> Unit) {
     }
 }
 
-/** AnYme's side menu: account header, then icon + title + subtitle rows. */
 @Composable
 private fun KanbuDrawer(onNavigate: (String) -> Unit, onOpenAnime: (Int) -> Unit) {
     val context = LocalContext.current
@@ -390,7 +384,6 @@ private fun KanbuDrawer(onNavigate: (String) -> Unit, onOpenAnime: (Int) -> Unit
     val library by app.library.observeAll().collectAsState(initial = emptyList())
     val showAdult by app.settings.showAdult.collectAsState()
     var confirmAdult by remember { mutableStateOf(false) }
-    // MAL profile picture: the saved one at once, refreshed from MAL when signed in.
     var avatar by remember { mutableStateOf(app.auth.avatarUrl) }
     LaunchedEffect(loggedIn) {
         if (!loggedIn) { avatar = null; return@LaunchedEffect }
@@ -403,7 +396,6 @@ private fun KanbuDrawer(onNavigate: (String) -> Unit, onOpenAnime: (Int) -> Unit
 
     ModalDrawerSheet(Modifier.width(314.dp), drawerContainerColor = Kanbu.Background, drawerShape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
-            // App logo
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 20.dp, top = 28.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(Kanbu.Card), contentAlignment = Alignment.Center) {
                     Image(painterResource(R.drawable.ic_launcher_foreground), "Kanbu", modifier = Modifier.size(72.dp))
@@ -451,7 +443,7 @@ private fun KanbuDrawer(onNavigate: (String) -> Unit, onOpenAnime: (Int) -> Unit
             DrawerItem(Icons.Filled.Sell, "Advanced Anime Search", null) { onNavigate("advsearch") }
             DrawerItem(Icons.Filled.DateRange, "Seasonal Anime", null) { onNavigate("seasonal") }
             Spacer(Modifier.height(12.dp))
-            // The app-wide 18+ switch (it lives only here). Turning it on asks you to confirm your age.
+            // The app-wide 18+ switch lives only here; turning it on asks you to confirm your age.
             val toggleAdult: () -> Unit = {
                 if (showAdult) {
                     app.settings.setShowAdult(false)

@@ -33,7 +33,7 @@ class KanbuApp : Application() {
         // Pick up notes and favourites changed on other devices.
         container.sync.requestSync(immediate = true)
         EpisodeAlerts.createChannel(this)
-        // Every few hours while the app is closed: new-episode alerts, plus syncing when signed in to MAL.
+        // Periodic work: new-episode alerts, plus MAL sync when signed in.
         BackgroundSync.schedulePeriodic(this)
     }
 }

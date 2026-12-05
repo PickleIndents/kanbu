@@ -20,8 +20,6 @@ import java.io.IOException
 import java.net.URLEncoder
 import java.time.LocalDate
 
-// ---- Models for MAL's public (Client ID only) endpoints ----
-
 @Serializable
 data class MalTheme(val text: String = "")
 
@@ -31,7 +29,7 @@ data class MalThemes(
     @SerialName("ending_themes") val endings: List<MalTheme> = emptyList(),
 )
 
-/** Pulls the articles out of a MAL "/anime/{id}/_/news" page. */
+/** Scrapes a MAL "/anime/{id}/_/news" page. */
 internal fun parseNews(html: String): List<NewsItem> {
     fun clean(s: String) = s.replace(Regex("<[^>]+>"), "")
         .replace("&amp;", "&").replace("&quot;", "\"").replace("&#039;", "'").replace("&lt;", "<").replace("&gt;", ">")
@@ -93,10 +91,7 @@ data class MalBroadcast(
 @Serializable
 data class MalNamed(val id: Int = 0, val name: String = "")
 
-/**
- * MyAnimeList's official API, used when Jikan can't be reached.
- * Needs only the Client ID (no sign-in). It has no character lists, so those stay Jikan-only.
- */
+/** Fallback when Jikan is unreachable; needs only the Client ID and has no character lists. */
 class MalCatalog(private val http: OkHttpClient, private val json: Json, private val clientId: String) {
 
     val isAvailable: Boolean get() = clientId.isNotBlank()
@@ -131,7 +126,7 @@ class MalCatalog(private val http: OkHttpClient, private val json: Json, private
         return a.openings.map { Song(true, it.text) } + a.endings.map { Song(false, it.text) }
     }
 
-    /** MAL has no news API, so this reads the show's news page (what Jikan does too). */
+    /** MAL has no news API, so this reads the show's news page (as Jikan does). */
     suspend fun news(id: Int): List<NewsItem> = withContext(Dispatchers.IO) {
         val request = Request.Builder().url("https://myanimelist.net/anime/$id/_/news")
             .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) Kanbu").build()

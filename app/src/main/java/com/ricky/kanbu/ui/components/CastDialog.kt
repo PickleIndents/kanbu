@@ -43,7 +43,6 @@ import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
 import com.ricky.kanbu.ui.theme.Kanbu
 
-/** The casting apps AnYme offered, with their Play Store package names (from AnYme's own code). */
 data class CastApp(val name: String, val pkg: String, val tint: Color)
 
 val CAST_APPS = listOf(
@@ -58,10 +57,7 @@ val CAST_APPS = listOf(
 fun isInstalled(context: Context, pkg: String): Boolean =
     runCatching { context.packageManager.getPackageInfo(pkg, 0); true }.getOrDefault(false)
 
-/**
- * Opens [app]: hands it [url] when given (browser-style casting apps open the page and cast its video),
- * otherwise just starts it. Not installed: opens its Play Store page.
- */
+/** Opens [app], handing it [url] if given; not installed: opens its Play Store page. */
 fun launchCastApp(context: Context, app: CastApp, url: String?) {
     if (!isInstalled(context, app.pkg)) {
         try {
@@ -80,7 +76,6 @@ fun launchCastApp(context: Context, app: CastApp, url: String?) {
     context.packageManager.getLaunchIntentForPackage(app.pkg)?.let { context.startActivity(it) }
 }
 
-/** AnYme's "Choose your casting app" dialog. */
 @Composable
 fun CastAppDialog(onPick: (CastApp, remember: Boolean) -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
@@ -111,7 +106,6 @@ fun CastAppDialog(onPick: (CastApp, remember: Boolean) -> Unit, onDismiss: () ->
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        // The app's own icon when it's on the phone; otherwise a plain tile.
                         if (installed) {
                             val icon = remember(app.pkg) { runCatching { context.packageManager.getApplicationIcon(app.pkg) }.getOrNull() }
                             AsyncImage(icon, app.name, modifier = Modifier.size(52.dp))

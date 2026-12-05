@@ -12,8 +12,6 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 
-// ---- Wire format (kanbu-sync v1, snake_case) ----
-
 @Serializable
 data class SyncNote(
     @SerialName("anime_id") val animeId: Int,
@@ -98,7 +96,7 @@ class SyncApi(private val http: OkHttpClient, private val json: Json, private va
     suspend fun push(token: String, notes: List<SyncNote>, favorites: List<SyncFavorite>): PushResponse =
         json.decodeFromString(call("POST", "/v1/sync", token, json.encodeToString(PushRequest(notes, favorites))))
 
-    /** The user's data as the server's JSON export. */
+    /** The server's JSON export of the user's data. */
     suspend fun export(token: String): String = call("GET", "/v1/export", token)
 
     suspend fun deleteAccount(token: String) {

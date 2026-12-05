@@ -68,20 +68,20 @@ import com.ricky.kanbu.ui.components.rememberLoad
 import com.ricky.kanbu.ui.components.timeAgo
 import com.ricky.kanbu.ui.theme.Kanbu
 
-/** AniList's genre list (the ones it lets you filter by). */
+/** The genres AniList lets you filter by. */
 private val BASE_GENRES = listOf(
     "Action", "Adventure", "Comedy", "Drama", "Ecchi", "Fantasy", "Horror", "Mahou Shoujo", "Mecha", "Music",
     "Mystery", "Psychological", "Romance", "Sci-Fi", "Slice of Life", "Sports", "Supernatural", "Thriller",
 )
 
-/** AniList's genres; Hentai only appears with Settings → Adult content on. */
+/** Hentai only appears with Settings → Adult content on. */
 val GENRES: List<String>
     get() = if (com.ricky.kanbu.data.ContentFilter.showAdult) BASE_GENRES + "Hentai" else BASE_GENRES
 
-/** AniList tags for who a show is aimed at (MAL counted these as genres). */
+/** AniList tags (MAL counted these as genres). */
 val DEMOGRAPHICS = listOf("Shounen", "Seinen", "Shoujo", "Josei", "Kids")
 
-/** Popular anime themes; AniList keeps these as tags, MAL as genres/themes. */
+/** AniList keeps these as tags, MAL as genres/themes. */
 val THEMES = listOf(
     "Isekai", "Reincarnation", "School", "Iyashikei", "Cute Girls Doing Cute Things", "Super Power", "Martial Arts",
     "Magic", "Military", "Survival", "Revenge", "Time Loop", "Time Manipulation", "Video Games", "Virtual World",
@@ -179,7 +179,6 @@ private fun ShowsTab(onOpenAnime: (Int) -> Unit, onOpenList: (String, String) ->
     }
 }
 
-/** A row of cover cards that shows loading / error inside the section. */
 @Composable
 private fun AnimeRow(
     state: com.ricky.kanbu.ui.components.LoadState<List<Anime>>,
@@ -204,7 +203,7 @@ private fun AnimeRow(
     }
 }
 
-/** One slider per genre: the genre's most popular shows, loaded when the row scrolls into view. */
+/** Each genre's row loads only when it scrolls into view. */
 @Composable
 private fun GenresTab(onOpenAnime: (Int) -> Unit, onOpenList: (String, String) -> Unit) {
     val context = LocalContext.current
@@ -247,7 +246,6 @@ private fun CategoriesTab(onOpenList: (String, String) -> Unit) {
     }
 }
 
-/** Group title between slider sections on the Genres tab. */
 @Composable
 private fun GroupHeader(text: String) {
     Text(
@@ -256,7 +254,7 @@ private fun GroupHeader(text: String) {
     )
 }
 
-/** Kanon's "top waifus": the characters Kanbu users favourite most, from the sync server. */
+/** The characters Kanbu users favourite most, from the sync server. */
 @Composable
 private fun TopCharactersTab(onOpenAnime: (Int) -> Unit, onSettings: () -> Unit) {
     val context = LocalContext.current
@@ -283,7 +281,6 @@ private fun TopCharactersTab(onOpenAnime: (Int) -> Unit, onSettings: () -> Unit)
     }
 }
 
-/** Grid of shows for search results and list screens. */
 @Composable
 fun AnimeGrid(list: List<Anime>, library: Map<Int, LibraryEntry>, onOpenAnime: (Int) -> Unit) {
     CardGrid(list, key = { it.malId }) { anime ->
@@ -300,7 +297,6 @@ fun AnimeGrid(list: List<Anime>, library: Map<Int, LibraryEntry>, onOpenAnime: (
     }
 }
 
-/** Loads one of the list kinds used by chips, categories and "View All". */
 suspend fun loadKind(catalog: com.ricky.kanbu.data.Catalog, kind: String, arg: String = ""): List<Anime> = when (kind) {
     "season" -> catalog.seasonNow()
     "airing" -> catalog.topAiring()
@@ -317,7 +313,6 @@ suspend fun loadKind(catalog: com.ricky.kanbu.data.Catalog, kind: String, arg: S
 fun kindTitle(kind: String, arg: String): String =
     if (kind == "genre" || kind == "tag" || kind == "studio") arg else if (kind == "bookmarks") "Bookmarks" else CATEGORIES.firstOrNull { it.first == kind }?.second ?: "Anime"
 
-/** Full-screen list for "View All", categories, genres and seasonal anime. */
 @Composable
 fun AnimeListScreen(kind: String, arg: String, onBack: () -> Unit, onOpenAnime: (Int) -> Unit) {
     val context = LocalContext.current

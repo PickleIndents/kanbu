@@ -12,9 +12,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
-// ---- Entities ----
-
-/** One show on the user's list. Works offline; [dirty] means it still has to be pushed to MyAnimeList. */
+/** [dirty] means it still has to be pushed to MyAnimeList. */
 @Entity(tableName = "library")
 data class LibraryEntry(
     @PrimaryKey val animeId: Int,
@@ -28,20 +26,15 @@ data class LibraryEntry(
     val airing: Boolean,
     val updatedAt: Long,
     val dirty: Boolean = false,
-    /** Other title versions (v3). [title] is romaji. */
+    /** Added in DB v3; [title] is romaji. */
     val titleEnglish: String? = null,
     val titleNative: String? = null,
 )
 
-/** A show removed locally that MyAnimeList hasn't been told about yet. */
 @Entity(tableName = "pending_deletes")
 data class PendingDelete(@PrimaryKey val animeId: Int)
 
-/**
- * Kanon feature: a note on one episode. Same shape as Kanon's UserEpisodeNotes table, plus sync fields:
- * [updatedAt] decides conflicts (newest wins), [deleted] keeps a deletion until every device has seen it,
- * [pending] means the change hasn't reached the sync server yet.
- */
+/** [updatedAt]: newest wins; [deleted]: kept until every device has seen it; [pending]: not on the sync server yet. */
 @Entity(tableName = "notes", primaryKeys = ["animeId", "episode"])
 data class EpisodeNote(
     val animeId: Int,
@@ -54,10 +47,7 @@ data class EpisodeNote(
     @ColumnInfo(defaultValue = "1") val pending: Boolean = true,
 )
 
-/**
- * Kanon feature: a favourite character ("waifu"). Same shape as Kanon's UserWaifus table, plus sync fields.
- * [characterId] is the MAL character ID, or [ANILIST_CHARACTER_OFFSET] + the AniList ID for AniList characters.
- */
+/** [characterId] is the MAL ID, or [ANILIST_CHARACTER_OFFSET] + the AniList ID. */
 @Entity(tableName = "favorites")
 data class FavoriteCharacter(
     @PrimaryKey val characterId: Int,
@@ -73,8 +63,6 @@ data class FavoriteCharacter(
 
 /** AniList character IDs are stored as this offset + the AniList ID, so they never collide with MAL character IDs. */
 const val ANILIST_CHARACTER_OFFSET = 1_000_000_000
-
-// ---- DAOs ----
 
 @Dao
 interface LibraryDao {

@@ -181,7 +181,7 @@ fun ProfileScreen(onBack: () -> Unit = {}) {
     }
 }
 
-/** Notes and favourites sync through the kanbu-sync server (Kanbu's Kanon). */
+/** Notes and favourites sync through the kanbu-sync server. */
 @Composable
 private fun CloudSyncPanel() {
     val context = LocalContext.current
@@ -191,7 +191,6 @@ private fun CloudSyncPanel() {
     var confirmDelete by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
 
-    // "Export my data": the user picks where to save, then the server's JSON export is written there.
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
@@ -273,7 +272,6 @@ private fun CloudSyncPanel() {
     }
 }
 
-/** Which version of each show's title the app shows. The others stay one tap away behind the ▼ button. */
 @Composable
 private fun TitlesPanel() {
     val context = LocalContext.current
@@ -306,7 +304,7 @@ private fun TitlesPanel() {
     }
 }
 
-/** New-episode notifications (EpisodeAlerts runs in the background worker, signed in or not). */
+/** EpisodeAlerts runs in the background worker, signed in or not. */
 @Composable
 private fun NotificationsPanel() {
     val context = LocalContext.current

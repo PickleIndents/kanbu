@@ -53,7 +53,6 @@ private fun GroupTitle(text: String) {
     Text(text, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 5.dp, top = 10.dp, bottom = 6.dp))
 }
 
-/** Openings and endings from MyAnimeList; tapping one searches it on YouTube. */
 @Composable
 fun SongsTab(malId: Int, onSearch: (String) -> Unit) {
     val app = LocalContext.current.let { remember { it.appContainer() } }
@@ -92,7 +91,6 @@ private fun SongRow(song: Song, onClick: () -> Unit) {
     }
 }
 
-/** News articles from MyAnimeList; tapping one opens it in the in-app browser. */
 @Composable
 fun NewsTab(malId: Int, onOpen: (String) -> Unit) {
     val app = LocalContext.current.let { remember { it.appContainer() } }
@@ -127,7 +125,6 @@ private fun NewsCard(item: NewsItem, onClick: () -> Unit) {
     }
 }
 
-/** The trailer and the episodes AniList links; tapping one opens it in the in-app browser. */
 @Composable
 fun VideosTab(malId: Int, onOpen: (String) -> Unit) {
     val app = LocalContext.current.let { remember { it.appContainer() } }

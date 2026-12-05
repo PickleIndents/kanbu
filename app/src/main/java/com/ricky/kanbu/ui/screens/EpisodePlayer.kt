@@ -63,11 +63,7 @@ import com.ricky.kanbu.ui.components.rememberLoad
 import com.ricky.kanbu.ui.theme.Kanbu
 import kotlinx.coroutines.launch
 
-/**
- * Finds an episode through the anime-search Worker and plays it with your debrid service:
- * pick the episode and sub/dub, then a source. Cached sources play straight away; others are
- * added to your account to download.
- */
+/** Cached sources play straight away; others are added to the debrid account to download. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PlayEpisodeDialog(
@@ -120,7 +116,6 @@ fun PlayEpisodeDialog(
             Modifier.padding(horizontal = 12.dp, vertical = 32.dp).fillMaxWidth()
                 .clip(RoundedCornerShape(4.dp)).background(Kanbu.Background),
         ) {
-            // Header: episode stepper
             Row(Modifier.fillMaxWidth().background(Kanbu.Card).padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Episode", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 6.dp).weight(1f))
                 IconButton(onClick = { if (episode > 1) { episode--; pending = null; error = null } }, enabled = episode > 1) {
@@ -132,7 +127,6 @@ fun PlayEpisodeDialog(
                     Icon(Icons.Filled.Add, "Next episode", tint = if (canNext) Color.White else Kanbu.TextDim)
                 }
             }
-            // Sub / dub, and which service plays it
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AudioChoice.entries.forEach { a ->
                     OutlineChip(a.label, { audio = a; app.episodes.audio = a; pending = null }, selected = audio == a, small = true)

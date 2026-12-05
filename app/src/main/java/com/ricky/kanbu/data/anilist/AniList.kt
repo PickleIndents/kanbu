@@ -40,8 +40,6 @@ import java.time.format.TextStyle
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 
-// ---- Models (AniList GraphQL, https://docs.anilist.co) ----
-
 @Serializable
 data class AlResponse<T>(val data: T? = null, val errors: List<AlError>? = null)
 
@@ -127,7 +125,6 @@ data class AlRelations(val edges: List<AlRelationEdge> = emptyList())
 @Serializable
 data class AlRelationEdge(val relationType: String? = null, val node: AlMedia? = null)
 
-/** An episode that aired recently, for Discover's "Recently Released" row. */
 data class AiredEpisode(val anime: Anime, val episode: Int, val airedAt: Long)
 
 @Serializable
@@ -186,26 +183,19 @@ const val MIN_TAG_RANK = 60
 
 class AniListException(message: String, val unreachable: Boolean = false) : Exception(message)
 
-/** Filters for the advanced search. [formats] are AniList formats: TV, MOVIE, SPECIAL... */
+/** [formats] are AniList formats: TV, MOVIE, SPECIAL... */
 data class SearchFilter(
     val formats: Set<String> = emptySet(),
     val minScore: Int? = null,
     val genres: Set<String> = emptySet(),
     val fromYear: Int? = null,
     val minEpisodes: Int? = null,
-    /** AniList tags: demographics (Shounen...) and themes (Isekai, School...). */
     val tags: Set<String> = emptySet(),
 ) {
     val count: Int get() = formats.size + genres.size + tags.size + listOfNotNull(minScore, fromYear, minEpisodes).size
 }
 
-// ---- API ----
-
-/**
- * AniList's free GraphQL API. No key needed. Every show carries its MyAnimeList ID (idMal),
- * so the rest of the app keeps using MAL IDs and list sync still lines up.
- * Shows without a MAL ID are left out.
- */
+/** Shows without a MAL ID are left out, so the app keeps using MAL IDs and list sync lines up. */
 class AniListApi(private val http: OkHttpClient, private val json: Json) {
 
     private val endpoint = "https://graphql.anilist.co"
@@ -225,17 +215,14 @@ class AniListApi(private val http: OkHttpClient, private val json: Json) {
     suspend fun popular(): List<Anime> = page("sort: POPULARITY_DESC")
     suspend fun topAllTime(): List<Anime> = page("sort: SCORE_DESC")
 
-    /** Top rated of one format: TV, MOVIE, OVA... */
     suspend fun topByFormat(format: String): List<Anime> = page("format: $format, sort: SCORE_DESC")
 
-    /** Most popular shows in a genre ("Action", "Slice of Life"...). */
     suspend fun byGenre(genre: String): List<Anime> = page(
         "genre: \$genre, sort: POPULARITY_DESC",
         varDecl = "(\$genre: String)",
         variables = buildJsonObject { put("genre", genre) },
     )
 
-    /** Episodes that aired in the last [hours] hours, newest first. */
     suspend fun recentlyAired(hours: Int = 48): List<AiredEpisode> {
         val now = Instant.now().epochSecond
         val query = """
@@ -251,7 +238,7 @@ class AniListApi(private val http: OkHttpClient, private val json: Json) {
             .distinctBy { it.anime.malId }
     }
 
-    /** Next airing episode for each of these MAL IDs (for the calendar's "My shows"). Not-airing shows are left out. */
+    /** Not-airing shows are left out. */
     suspend fun airingFor(malIds: List<Int>): List<Anime> {
         if (malIds.isEmpty()) return emptyList()
         return malIds.chunked(50).flatMap { chunk ->
@@ -259,7 +246,6 @@ class AniListApi(private val http: OkHttpClient, private val json: Json) {
         }.filter { it.nextAiringAt != null }.sortedBy { it.nextAiringAt }
     }
 
-    /** Everything airing from now through the next 7 days, in airing order (the calendar's "All"). */
     suspend fun airingThisWeek(): List<Anime> {
         val now = Instant.now().epochSecond
         val query = """
@@ -275,7 +261,6 @@ class AniListApi(private val http: OkHttpClient, private val json: Json) {
             .distinctBy { it.malId }
     }
 
-    /** Title search; includes the synopsis so results can show it (AnYme's search rows). */
     suspend fun search(query: String): List<Anime> = page(
         "search: \$search, sort: [SEARCH_MATCH, POPULARITY_DESC]",
         varDecl = "(\$search: String)",
@@ -283,7 +268,6 @@ class AniListApi(private val http: OkHttpClient, private val json: Json) {
         fields = "$listFields description(asHtml: false)",
     )
 
-    /** AnYme's "Using Search Filters": type, minimum score, genres, start year, minimum episodes. */
     suspend fun advancedSearch(filter: SearchFilter): List<Anime> {
         val args = buildList {
             if (filter.formats.isNotEmpty()) add("format_in: [${filter.formats.joinToString(",")}]")
@@ -298,7 +282,6 @@ class AniListApi(private val http: OkHttpClient, private val json: Json) {
         return withVars(args, filter.genres, filter.tags)
     }
 
-    /** Any season, e.g. ("FALL", 2025), optionally narrowed to some genres. */
     suspend fun seasonal(season: String, year: Int, genres: Set<String> = emptySet()): List<Anime> {
         val args = buildList {
             add("season: $season, seasonYear: $year")
@@ -308,20 +291,18 @@ class AniListApi(private val http: OkHttpClient, private val json: Json) {
         return withVars(args, genres)
     }
 
-    /** Genres for shows on your list (the list itself doesn't store them), for "Filter my Shows". */
+    /** The list itself doesn't store genres. */
     suspend fun genresFor(malIds: List<Int>): Map<Int, List<String>> =
         malIds.distinct().chunked(50).flatMap { chunk ->
             page("idMal_in: ${chunk.joinToString(",", "[", "]")}", fields = "id idMal isAdult genres")
         }.associate { it.malId to it.genres.map { g -> g.name } }
 
-    /** Most popular shows with one tag ("Isekai", "Shounen"...), only where the tag really applies. */
     suspend fun byTag(tag: String): List<Anime> = page(
         "tag: \$tag, minimumTagRank: $MIN_TAG_RANK, sort: POPULARITY_DESC",
         varDecl = "(\$tag: String)",
         variables = buildJsonObject { put("tag", tag) },
     )
 
-    /** The trailer and the episodes AniList links on streaming sites. */
     suspend fun videos(malId: Int): List<com.ricky.kanbu.data.VideoItem> {
         val query = "query (\$id: Int) { Media(idMal: \$id, type: ANIME) { trailer { id site thumbnail } streamingEpisodes { title thumbnail url site } } }"
         val m = post<AlVideoData>(query, buildJsonObject { put("id", malId) }).media ?: return emptyList()
@@ -339,7 +320,6 @@ class AniListApi(private val http: OkHttpClient, private val json: Json) {
         return listOfNotNull(trailer) + episodes
     }
 
-    /** Everything a studio made (as main studio), most popular first; up to 200 shows. */
     suspend fun byStudio(name: String): List<Anime> {
         val all = mutableListOf<Anime>()
         for (pageNo in 1..4) {
@@ -353,7 +333,6 @@ class AniListApi(private val http: OkHttpClient, private val json: Json) {
         return all.distinctBy { it.malId }
     }
 
-    /** Runs a page query that may use \$genres and/or \$tags list variables. */
     private suspend fun withVars(args: String, genres: Set<String> = emptySet(), tags: Set<String> = emptySet()): List<Anime> {
         if (genres.isEmpty() && tags.isEmpty()) return page(args)
         val decl = listOfNotNull(
@@ -367,7 +346,7 @@ class AniListApi(private val http: OkHttpClient, private val json: Json) {
         return page(args, varDecl = decl, variables = vars)
     }
 
-    /** Episodes airing on [day] (monday..sunday) of the current week, in the phone's time zone. */
+    /** [day] is monday..sunday of the current week, in the phone's time zone. */
     suspend fun schedule(day: String): List<Anime> {
         val zone = ZoneId.systemDefault()
         val weekStart = LocalDate.now(zone).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
@@ -433,8 +412,6 @@ class AniListApi(private val http: OkHttpClient, private val json: Json) {
             ?: throw AniListException("Couldn't pick a random show")
     }
 
-    // ---- plumbing ----
-
     private suspend fun page(
         args: String,
         perPage: Int = 50,
@@ -458,7 +435,7 @@ class AniListApi(private val http: OkHttpClient, private val json: Json) {
             put("query", JsonPrimitive(query))
             if (variables != null) put("variables", variables)
         }.toString()
-        // Recent answers are reused for a while, so scrolling back over the 78 Genres rows doesn't re-fetch them.
+        // Cache recent answers so scrolling back over the Genres rows doesn't re-fetch them.
         cache[body]?.takeIf { System.currentTimeMillis() - it.first < CACHE_MS }?.let { (_, cached) ->
             json.decodeFromString<AlResponse<T>>(cached).data?.let { return it }
         }
@@ -479,7 +456,7 @@ class AniListApi(private val http: OkHttpClient, private val json: Json) {
     private val CACHE_MS = 10 * 60_000L
 
     private suspend fun send(body: String): String = withContext(Dispatchers.IO) {
-        // AniList allows roughly 30-90 requests a minute; when it says "slow down", wait as long as it asks and retry.
+        // AniList allows roughly 30-90 requests a minute; on "slow down", wait as long as it asks and retry.
         for (attempt in 0 until 4) {
             val request = Request.Builder()
                 .url(endpoint)
@@ -506,7 +483,6 @@ class AniListApi(private val http: OkHttpClient, private val json: Json) {
 
     private fun currentSeason(): Pair<String, Int> {
         val now = LocalDate.now()
-        // Anime seasons follow the quarter a show starts in (October to December is Fall).
         val season = when (now.monthValue) {
             in 1..3 -> "WINTER"
             in 4..6 -> "SPRING"

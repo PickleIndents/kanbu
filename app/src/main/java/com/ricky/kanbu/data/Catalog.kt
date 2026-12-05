@@ -11,12 +11,7 @@ import com.ricky.kanbu.data.mal.MalCatalog
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
-/**
- * Where anime data comes from, in order: AniList (no key, has characters and air times),
- * Jikan (unofficial MAL API), then MyAnimeList's official API (needs the Client ID).
- * A source that's unreachable is tried last for the next five minutes, so the app
- * doesn't sit on the same timeout over and over.
- */
+/** Sources in order AniList, Jikan, MAL; one that fails is tried last for five minutes. */
 class Catalog(private val anilist: AniListApi, private val jikan: JikanApi, private val mal: MalCatalog) {
 
     private val downUntil = ConcurrentHashMap<String, Long>()
@@ -40,7 +35,6 @@ class Catalog(private val anilist: AniListApi, private val jikan: JikanApi, priv
         first(al { anilist.recommendations(id) }, jk { jikan.recommendations(id) }, ml { mal.recommendations(id) })
     suspend fun random(): Anime = first(al { anilist.random() }, jk { jikan.random() }, ml { mal.ranking("bypopularity").random() })
 
-    // AnYme-style Discover and Calendar rows. These need AniList's extra data; MAL fills in where it can.
     suspend fun topTv() = first(al { anilist.topByFormat("TV") }, ml { mal.ranking("tv") })
     suspend fun topMovies() = first(al { anilist.topByFormat("MOVIE") }, ml { mal.ranking("movie") })
     suspend fun byGenre(genre: String) = first(al { anilist.byGenre(genre) })
@@ -48,7 +42,6 @@ class Catalog(private val anilist: AniListApi, private val jikan: JikanApi, priv
     suspend fun airingThisWeek() = first(al { anilist.airingThisWeek() })
     suspend fun airingFor(malIds: List<Int>) = first(al { anilist.airingFor(malIds) })
 
-    // AnYme's search modes
     suspend fun advancedSearch(filter: com.ricky.kanbu.data.anilist.SearchFilter) = first(al { anilist.advancedSearch(filter) })
     suspend fun seasonal(season: String, year: Int, genres: Set<String>) = first(al { anilist.seasonal(season, year, genres) })
     suspend fun genresFor(malIds: List<Int>) = first(al { anilist.genresFor(malIds) })
@@ -60,7 +53,6 @@ class Catalog(private val anilist: AniListApi, private val jikan: JikanApi, priv
 
     private suspend fun <T> first(vararg sources: Source<T>): T {
         val now = System.currentTimeMillis()
-        // Healthy sources first, recently failing ones last (but still tried).
         val ordered = sources.filter { it.enabled }.sortedBy { (downUntil[it.name] ?: 0L) > now }
         var lastError: Exception? = null
         for (source in ordered) {

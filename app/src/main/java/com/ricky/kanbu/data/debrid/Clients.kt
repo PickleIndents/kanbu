@@ -28,8 +28,6 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.time.Instant
 
-// ---- Small helpers shared by the clients ----
-
 private suspend fun OkHttpClient.send(request: Request, service: String): Pair<Int, String> = withContext(Dispatchers.IO) {
     try {
         newCall(request).execute().use { it.code to it.body?.string().orEmpty() }
@@ -54,8 +52,6 @@ private val RD_FAILED = setOf("error", "magnet_error", "virus", "dead")
 private fun label(status: String) = status.replace('_', ' ').replaceFirstChar { it.uppercase() }
 private fun epochOf(iso: String?): Long? = iso?.let { runCatching { Instant.parse(it).epochSecond }.getOrNull() }
 
-// ---- Real-Debrid: device-code sign-in with the public open-source client id ----
-
 class RealDebridClient(private val http: OkHttpClient, private val json: Json, private val store: DebridManager) : DebridClient {
     override val service = DebridService.REAL_DEBRID
 
@@ -76,7 +72,7 @@ class RealDebridClient(private val http: OkHttpClient, private val json: Json, p
             )
         }
 
-        /** Null until you've approved the code on real-debrid.com/device. */
+        /** Null until the code is approved on real-debrid.com/device. */
         suspend fun poll(http: OkHttpClient, json: Json, code: DeviceCode): Map<String, String>? {
             val device = code.state.getValue("device_code")
             val (status, body) = http.send(Request.Builder().url("$OAUTH/device/credentials?client_id=$CLIENT_ID&code=$device").build(), "Real-Debrid")
@@ -203,8 +199,6 @@ class RealDebridClient(private val http: OkHttpClient, private val json: Json, p
 
 }
 
-// ---- AllDebrid: PIN sign-in ----
-
 class AllDebridClient(private val http: OkHttpClient, private val json: Json, private val apiKey: String) : DebridClient {
     override val service = DebridService.ALLDEBRID
 
@@ -301,8 +295,6 @@ class AllDebridClient(private val http: OkHttpClient, private val json: Json, pr
     }
 }
 
-// ---- Premiumize: API key ----
-
 class PremiumizeClient(private val http: OkHttpClient, private val json: Json, private val apiKey: String) : DebridClient {
     override val service = DebridService.PREMIUMIZE
     private val base = "https://www.premiumize.me/api"
@@ -364,7 +356,7 @@ class PremiumizeClient(private val http: OkHttpClient, private val json: Json, p
     override suspend fun delete(item: DebridItem) { call("/transfer/delete", body = form("id" to item.id)) }
 
     override suspend fun prepare(magnet: String, infoHash: String): Prepared {
-        // Cached (or finished in your cloud): direct links straight away.
+        // Cached or already finished: directdl gives direct links straight away.
         val direct = runCatching { call("/transfer/directdl", body = form("src" to magnet)) }.getOrNull()
         val files = direct?.arr("content").orEmpty().mapNotNull { it.obj() }.mapNotNull { c ->
             c.str("link")?.let { DebridFile(c.str("path")?.substringAfterLast('/') ?: "File", c.long("size") ?: 0, it) }
@@ -382,8 +374,6 @@ class PremiumizeClient(private val http: OkHttpClient, private val json: Json, p
         return Prepared.Pending(label(existing.str("message") ?: status), (existing.double("progress") ?: 0.0).toFloat())
     }
 }
-
-// ---- TorBox: API key; torrents and web downloads ----
 
 class TorBoxClient(private val http: OkHttpClient, private val json: Json, private val apiKey: String) : DebridClient {
     override val service = DebridService.TORBOX

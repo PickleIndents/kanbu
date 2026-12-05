@@ -77,10 +77,6 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-/**
- * Your debrid account: everything in it (torrents, transfers, web downloads), adding a magnet or
- * hoster link, and playing a file in Kanbu's player.
- */
 @Composable
 fun DebridScreen(onBack: () -> Unit, onSettings: () -> Unit, onPlay: (url: String, title: String) -> Unit) {
     val context = LocalContext.current
@@ -217,7 +213,6 @@ private fun FilesDialog(title: String, onDismiss: () -> Unit, content: @Composab
     )
 }
 
-/** Videos first (tap to play); other files are listed but dimmed. */
 @Composable
 private fun FileList(files: List<DebridFile>, onPlay: (DebridFile) -> Unit) {
     if (files.isEmpty()) {
@@ -278,15 +273,12 @@ private fun AddLinkDialog(service: DebridService, onDismiss: () -> Unit, onResul
     )
 }
 
-// ---- Settings: connect / disconnect each service ----
-
 private fun untilText(user: DebridUser): String {
     val until = user.premiumUntil ?: return if (user.premium) "Premium" else "Free account"
     val date = DateTimeFormatter.ofPattern("d MMM yyyy").withZone(ZoneId.systemDefault()).format(Instant.ofEpochSecond(until))
     return if (user.premium) "Premium until $date" else "Premium ended $date"
 }
 
-/** The Debrid section of Settings. */
 @Composable
 fun DebridPanel() {
     val context = LocalContext.current
@@ -319,7 +311,7 @@ fun DebridPanel() {
                 else TextButton(onClick = { connecting = s }) { Text("Connect", color = Kanbu.Accent) }
             }
         }
-        // The anime-search Worker that finds episodes for "Play with debrid" on anime pages
+        // The anime-search Worker finds episodes for "Play with debrid" on anime pages.
         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Episode search", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
@@ -337,7 +329,6 @@ fun DebridPanel() {
     if (editingSearch) EpisodeSearchDialog { editingSearch = false; searchConfigured = app.episodes.isConfigured }
 }
 
-/** The episode search Worker's address and API token. */
 @Composable
 private fun EpisodeSearchDialog(onDone: () -> Unit) {
     val context = LocalContext.current

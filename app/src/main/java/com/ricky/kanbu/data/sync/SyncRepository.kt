@@ -27,10 +27,7 @@ data class SyncState(
     val error: String? = null,
 )
 
-/**
- * Syncs episode notes and favourite characters with the kanbu-sync server (the Kanon replacement).
- * Signs in with the user's MyAnimeList token; the anime list itself syncs with MAL directly.
- */
+/** Notes and favourites sync with kanbu-sync, signed in via the MAL token; the anime list syncs with MAL directly. */
 class SyncRepository(
     context: Context,
     private val api: SyncApi,
@@ -83,7 +80,6 @@ class SyncRepository(
         }
     }
 
-    /** Push pending changes, then pull everything newer than the saved cursor. */
     suspend fun syncNow(): Result<Unit> {
         if (!canSync) return Result.success(Unit)
         return lock.withLock {
@@ -102,14 +98,14 @@ class SyncRepository(
         return syncNow()
     }
 
-    /** Call before MAL sign-out. Local notes and favourites stay on the phone. */
+    /** Call before MAL sign-out; local notes and favourites stay. */
     suspend fun onMalSignOut() = lock.withLock { endSession(callServer = true) }
 
     suspend fun export(): Result<String> = runCatching { lock.withLock { withSession { api.export(it) } } }
 
     suspend fun topFavorites(limit: Int = 25): List<TopCharacter> = lock.withLock { withSession { api.topFavorites(it, limit) } }
 
-    /** Deletes everything on the server and turns sync off. Local data stays, marked to re-upload if sync is turned back on. */
+    /** Local data stays, marked to re-upload if sync is turned back on. */
     suspend fun deleteCloudData(): Result<Unit> = runCatching {
         lock.withLock {
             withSession { api.deleteAccount(it) }
@@ -121,14 +117,14 @@ class SyncRepository(
         }
     }
 
-    // ---- internals (call with [lock] held) ----
+    // Call these with [lock] held.
 
     private suspend fun pushAndPull(t: String) {
         val now = System.currentTimeMillis()
         // The server forgets deletions after 90 days, so a cursor that old could miss some: start over.
         if (lastSyncAt != 0L && now - lastSyncAt > TOMBSTONE_MS) cursor = 0
 
-        // 1. Push everything pending, in chunks the server accepts.
+        // Push in chunks the server accepts.
         val pendingNotes = notes.pending()
         val pendingFavorites = favorites.pending()
         val items: List<Any> = pendingNotes + pendingFavorites
@@ -140,7 +136,7 @@ class SyncRepository(
             chunkFavorites.forEach { favorites.markSynced(it.characterId, it.updatedAt) }
         }
 
-        // 2. Pull changes from other devices. Newest edit wins; local pending edits that are newer survive.
+        // Pull: newest edit wins; newer local pending edits survive.
         var since = cursor
         do {
             val page = api.pull(t, since)
@@ -185,14 +181,14 @@ class SyncRepository(
             cursor = since
         } while (page.hasMore)
 
-        // 3. Housekeeping: drop deletions every device has had time to see.
+        // Drop deletions every device has had time to see.
         val cutoff = now - TOMBSTONE_MS
         notes.purgeDeleted(cutoff)
         favorites.purgeDeleted(cutoff)
         lastSyncAt = now
     }
 
-    /** Runs [block] with a session token, signing in (again) with the MAL token when needed. */
+    /** Signs in (again) with the MAL token when needed. */
     private suspend fun <T> withSession(block: suspend (String) -> T): T {
         val existing = token ?: signIn()
         return try {

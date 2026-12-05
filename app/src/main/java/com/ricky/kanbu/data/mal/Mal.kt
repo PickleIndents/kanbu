@@ -19,8 +19,6 @@ import okhttp3.Request
 import java.io.IOException
 import java.security.SecureRandom
 
-// ---- Models (MyAnimeList API v2) ----
-
 @Serializable
 data class TokenResponse(
     @SerialName("access_token") val accessToken: String,
@@ -66,13 +64,7 @@ data class MalListStatus(
 
 open class MalException(message: String) : Exception(message)
 
-// ---- Auth ----
-
-/**
- * OAuth2 with PKCE ("plain" challenge, the only kind MAL supports).
- * Register the app at https://myanimelist.net/apiconfig as type "Android"
- * with App Redirect URL  kanbu://oauth  and put the Client ID in local.properties.
- */
+/** PKCE with the "plain" challenge (the only kind MAL supports). Register as "Android" with redirect kanbu://oauth; Client ID goes in local.properties. */
 class MalAuth(context: Context, private val http: OkHttpClient, private val json: Json) {
 
     companion object {
@@ -94,12 +86,12 @@ class MalAuth(context: Context, private val http: OkHttpClient, private val json
         get() = prefs.getString("username", null)
         set(value) = prefs.edit().putString("username", value).apply()
 
-    /** Your MyAnimeList profile picture URL, saved for the side menu (cleared on sign-out with the rest). */
+    /** Saved for the side menu; cleared on sign-out. */
     var avatarUrl: String?
         get() = prefs.getString("avatar_url", null)
         set(value) = prefs.edit().putString("avatar_url", value).apply()
 
-    /** Builds the MAL sign-in page URL and remembers the PKCE verifier for [handleRedirect]. */
+    /** Remembers the PKCE verifier for [handleRedirect]. */
     fun startLogin(): Uri {
         val verifier = randomString(96)
         val state = randomString(24)
@@ -135,7 +127,7 @@ class MalAuth(context: Context, private val http: OkHttpClient, private val json
         prefs.edit().remove("pkce_verifier").remove("pkce_state").apply()
     }
 
-    /** A valid access token, refreshed if it's about to expire. Null when signed out. */
+    /** Refreshed if about to expire; null when signed out. */
     suspend fun accessToken(): String? {
         val token = prefs.getString("access", null) ?: return null
         val expiresAt = prefs.getLong("expires_at", 0L)
@@ -190,15 +182,12 @@ class MalAuth(context: Context, private val http: OkHttpClient, private val json
     }
 }
 
-// ---- API ----
-
 class MalApi(private val http: OkHttpClient, private val json: Json, private val auth: MalAuth) {
 
     private val base = "https://api.myanimelist.net/v2"
 
     suspend fun me(): MalUser = json.decodeFromString(call(Request.Builder().url("$base/users/@me")))
 
-    /** The whole anime list, following MAL's paging. */
     suspend fun myList(): List<MalListItem> {
         val items = mutableListOf<MalListItem>()
         var url: String? = "$base/users/@me/animelist?fields=list_status,num_episodes,media_type,status,alternative_titles&limit=1000&nsfw=true"

@@ -17,7 +17,6 @@ import androidx.compose.ui.unit.sp
 import com.ricky.kanbu.R
 import com.ricky.kanbu.data.ListStatus
 
-/** Colours measured from AnYme 11.990 (pixel samples) and its resources. */
 object Kanbu {
     val Background = Color(0xFF111A29)    // page, toolbar, tabs, bottom bar
     val Card = Color(0xFF172233)          // section cards, list rows
@@ -33,7 +32,7 @@ object Kanbu {
     val TabInactive = Color(0x90FFFFFF)
     val NavInactive = Color(0xFF606265)
     val Divider = Color(0x50808080)
-    val Warning = Color(0xFFF5B042)       // "Try Kanon"-style highlight card
+    val Warning = Color(0xFFF5B042)       // highlight cards
     val OnWarning = Color(0xFF3A2A06)
     val Green = Color(0xFF66BB6A)
     val Amber = Color(0xFFFFCA28)
@@ -48,7 +47,7 @@ object Kanbu {
     }
 }
 
-/** Google Sans (SIL OFL 1.1, from github.com/google/fonts), AnYme's typeface. One variable font file. */
+/** Google Sans (SIL OFL 1.1, from github.com/google/fonts); one variable font file. */
 val GoogleSans = FontFamily(
     Font(R.font.google_sans, FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
     Font(R.font.google_sans, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500))),
@@ -81,7 +80,7 @@ private val typography = Typography(
     displaySmall = style(28, FontWeight.Bold),
     headlineMedium = style(24, FontWeight.Bold),
     headlineSmall = style(22, FontWeight.Bold),
-    titleLarge = style(20, FontWeight.Bold),       // toolbar titles, section headers ("Top Anime")
+    titleLarge = style(20, FontWeight.Bold),       // toolbar titles, section headers
     titleMedium = style(17, FontWeight.Bold),
     titleSmall = style(14, FontWeight.Bold),
     bodyLarge = style(15),

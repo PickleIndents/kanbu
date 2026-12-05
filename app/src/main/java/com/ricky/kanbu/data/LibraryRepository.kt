@@ -8,7 +8,7 @@ import com.ricky.kanbu.data.mal.MalApi
 import com.ricky.kanbu.data.mal.MalAuth
 import kotlinx.coroutines.flow.Flow
 
-/** MyAnimeList's list statuses, in tab order. */
+/** In tab order. */
 enum class ListStatus(val key: String, val label: String) {
     WATCHING("watching", "Watching"),
     COMPLETED("completed", "Completed"),
@@ -21,15 +21,12 @@ enum class ListStatus(val key: String, val label: String) {
     }
 }
 
-/**
- * The user's list. Local first: every change lands in Room straight away,
- * then is pushed to MyAnimeList when signed in. Failed pushes stay "dirty" and go out on the next sync.
- */
+/** Local first: changes land in Room, then go to MAL; failed pushes stay dirty until the next sync. */
 class LibraryRepository(
     private val dao: LibraryDao,
     private val mal: MalApi,
     private val auth: MalAuth,
-    /** Called when a change couldn't be sent to MAL yet, so it can be retried in the background. */
+    /** Called when a change couldn't reach MAL yet, so it can be retried in the background. */
     private val onUnsentChange: () -> Unit = {},
 ) {
     fun byStatus(status: ListStatus): Flow<List<LibraryEntry>> = dao.byStatus(status.key)
@@ -76,7 +73,6 @@ class LibraryRepository(
         save(entry.copy(watched = clamped, status = status))
     }
 
-    /** "Sync Incorrect Episodes": takes the show's current episode count and sends the entry to MAL again. */
     suspend fun fixEpisodes(entry: LibraryEntry, total: Int?) {
         val t = total?.takeIf { it > 0 } ?: entry.totalEpisodes
         save(entry.copy(totalEpisodes = t, watched = if (t != null && t > 0) entry.watched.coerceAtMost(t) else entry.watched))
@@ -104,7 +100,7 @@ class LibraryRepository(
         }
     }
 
-    /** Push local changes, then pull the MAL list. Returns how many shows are on the list. */
+    /** Push before pull. Returns how many shows are on the list. */
     suspend fun sync(): Result<Int> = runCatching {
         check(auth.loggedIn.value) { "Sign in to MyAnimeList first" }
 

@@ -13,10 +13,8 @@ val localProps = Properties().apply {
     if (f.exists()) f.inputStream().use { load(it) }
 }
 val malClientId: String = localProps.getProperty("mal.clientId", "").trim()
-// Notes and favourites sync server (kanbu-sync Worker). Override with sync.baseUrl in local.properties.
 val syncBaseUrl: String = localProps.getProperty("sync.baseUrl", "https://kanbu-sync.kanbusync.workers.dev").trim()
-// Episode search (anime-search Worker). The token is a secret: set search.token in local.properties
-// (never in git), or leave it out and enter it in the app under Settings → Debrid services.
+// search.token is a secret: local.properties only, never git (or enter it in the app).
 val searchBaseUrl: String = localProps.getProperty("search.baseUrl", "https://anime-search.kanbusync.workers.dev").trim()
 val searchToken: String = localProps.getProperty("search.token", "").trim()
 
@@ -36,8 +34,7 @@ android {
         buildConfigField("String", "SEARCH_TOKEN", "\"$searchToken\"")
     }
 
-    // Release builds are signed with your own key (paths and passwords in local.properties, never in git),
-    // so every new APK installs over the last one and keeps your sign-ins and data.
+    // Release key paths and passwords live in local.properties, never in git.
     val releaseStore = localProps.getProperty("release.storeFile")?.trim()?.takeIf { it.isNotEmpty() }
     signingConfigs {
         if (releaseStore != null) {
@@ -70,9 +67,8 @@ android {
     }
     testOptions {
         unitTests.all { test ->
-            // Live API tests run only with: gradlew testDebugUnitTest -Pkanbu.liveTests=true
             test.systemProperty("kanbu.liveTests", providers.gradleProperty("kanbu.liveTests").getOrElse("false"))
-            // Sync client tests against a local kanbu-sync (wrangler dev with DEV_FAKE_MAL): -Pkanbu.syncTestUrl=http://127.0.0.1:8799
+            // For a local kanbu-sync (wrangler dev with DEV_FAKE_MAL).
             test.systemProperty("kanbu.syncTestUrl", providers.gradleProperty("kanbu.syncTestUrl").getOrElse(""))
             test.testLogging { showStandardStreams = true }
         }

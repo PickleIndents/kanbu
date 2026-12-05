@@ -146,7 +146,6 @@ import com.ricky.kanbu.ui.components.rememberLoad
 import com.ricky.kanbu.ui.theme.Kanbu
 import kotlinx.coroutines.launch
 
-/** The anime page, laid out like AnYme 11's AnimeInfoActivity. */
 @Composable
 fun DetailScreen(
     animeId: Int,
@@ -200,8 +199,7 @@ private fun DetailContent(
     var tab by rememberSaveable { mutableStateOf(0) }
     var dialog by remember { mutableStateOf<DialogKind?>(null) }
     var editingNote by remember { mutableStateOf<EpisodeNote?>(null) }
-    // The picked service by name; starts on the one you chose with "Remember For All Anime".
-    // "debrid:TORBOX" means the Watch button plays episodes through that debrid service.
+    // "debrid:TORBOX"-style values mean the Watch button plays through that debrid service.
     var siteName by rememberSaveable(anime.malId) { mutableStateOf(app.settings.preferredService) }
     // Debrid is the default when connected; a streaming site wins only when you picked or remembered one.
     val chosenSite = siteName?.takeIf { n -> !n.startsWith(DEBRID_CHOICE_PREFIX) && anime.streaming.any { it.name == n } }
@@ -240,7 +238,7 @@ private fun DetailContent(
             onOptions = { optionsOpen = true },
             onShare = share,
             onCast = {
-                // A remembered casting app opens straight away; otherwise AnYme's chooser.
+                // A remembered casting app opens straight away; otherwise show the chooser.
                 val remembered = CAST_APPS.firstOrNull { it.pkg == app.settings.castApp }
                 if (remembered != null && isInstalled(context, remembered.pkg)) launchCastApp(context, remembered, castUrl)
                 else castDialog = true
@@ -250,7 +248,6 @@ private fun DetailContent(
 
         when (tab) {
             0 -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 5.dp, bottom = 24.dp)) {
-                // AnYme's row: status, progress, score and Bookmark, each opening its dialog
                 item {
                     val current = entry
                     StatusRow(
@@ -265,7 +262,6 @@ private fun DetailContent(
                         PlusOneRow(current) { scope.launch { app.library.setProgress(current, current.watched + 1) } }
                     }
                 }
-                // AnYme's yellow "Try Kanon" card: sign in to unlock sync, notes on all devices, alerts
                 if (!loggedIn) item {
                     Column(
                         Modifier.padding(horizontal = 7.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(4.dp))
@@ -279,8 +275,7 @@ private fun DetailContent(
                         )
                     }
                 }
-                // Watch: an official streaming service (opens its app when installed), or a debrid
-                // service picked in the Debrid tab (finds the next episode and plays it in Kanbu)
+                // Watch: a streaming site (opens its app if installed) or a debrid service (plays the next episode in Kanbu).
                 if (pickedSite != null || pickedDebrid != null) item {
                     val total = anime.episodes?.takeIf { it > 0 }
                     val next = ((entry?.watched ?: 0) + 1).let { n -> if (total != null) n.coerceAtMost(total) else n }
@@ -318,7 +313,6 @@ private fun DetailContent(
                         }
                     }
                 }
-                // Info
                 item {
                     SectionCard("Info", horizontalMargin = 7.dp) {
                         val facts = listOfNotNull(
@@ -340,7 +334,6 @@ private fun DetailContent(
                         }
                     }
                 }
-                // Genres
                 if (anime.genres.isNotEmpty()) item {
                     SectionCard("Genres", horizontalMargin = 7.dp) {
                         FlowRow(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -348,7 +341,6 @@ private fun DetailContent(
                         }
                     }
                 }
-                // Synopsis
                 anime.synopsis?.takeIf { it.isNotBlank() }?.let { synopsis ->
                     item {
                         var open by rememberSaveable { mutableStateOf(false) }
@@ -361,16 +353,13 @@ private fun DetailContent(
                         }
                     }
                 }
-                // More Info: its own section (type, studio, score, all titles...)
                 item {
                     SectionCard("More Info", horizontalMargin = 7.dp) {
                         Column(Modifier.padding(horizontal = 12.dp)) {
                             infoRows(anime).forEach { (k, v) ->
-                                // Label on the left, its value right-aligned on the right.
                                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                                     Text(k, color = Kanbu.TextDim, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(end = 16.dp))
                                     if (k == "Studio" || k == "Studios") {
-                                        // Each studio name is a link to that studio's shows.
                                         FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
                                             anime.studios.forEach { st ->
                                                 Text(st.name, color = Kanbu.Accent, fontSize = 14.sp, fontWeight = FontWeight.Medium,
@@ -382,7 +371,6 @@ private fun DetailContent(
                                     }
                                 }
                             }
-                            // How AniList users scored it; your own score's bar is highlighted.
                             if (anime.scoreDistribution.any { it > 0 }) {
                                 Spacer(Modifier.height(16.dp))
                                 Text("Score Distribution", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
@@ -398,7 +386,6 @@ private fun DetailContent(
                         }
                     }
                 }
-                // Characters
                 item {
                     SectionCard("Characters", horizontalMargin = 7.dp, link = "View All", onLink = { tab = 2 }) {
                         CharacterContent(characters) { list ->
@@ -410,7 +397,6 @@ private fun DetailContent(
                         }
                     }
                 }
-                // Related
                 if (anime.related.isNotEmpty()) item {
                     SectionCard("Related", horizontalMargin = 7.dp) {
                         CoverRow(anime.related, key = { it.entry.malId }) { r ->
@@ -418,7 +404,6 @@ private fun DetailContent(
                         }
                     }
                 }
-                // Recommendations
                 item {
                     val l = recommendations.load
                     if (l is Load.Ok && l.value.isNotEmpty()) {
@@ -429,7 +414,6 @@ private fun DetailContent(
                         }
                     }
                 }
-                // More from the same studio
                 anime.studios.firstOrNull()?.let { studio ->
                     item {
                         val l = sameStudio.load
@@ -535,7 +519,7 @@ private fun DetailContent(
             onDismiss = { optionsOpen = false },
         )
     }
-    } // Box: the page, with the OPTIONS sheet drawn over it
+    }
     if (synonymsOpen) SynonymsDialog(anime) { synonymsOpen = false }
     if (confirmDelete) {
         AlertDialog(
@@ -559,7 +543,6 @@ private fun DetailContent(
         )
     }
 
-    // ---- Dialogs ----
     when (dialog) {
         DialogKind.STATUS -> StatusDialog(
             current = entry?.let { ListStatus.of(it.status) },
@@ -628,7 +611,6 @@ private fun DetailContent(
     }
 }
 
-/** The details shown on the "More Info" tab. */
 private fun infoRows(anime: Anime): List<Pair<String, String>> = listOfNotNull(
     "Romaji" to anime.title,
     anime.titleEnglish?.let { "English" to it },
@@ -646,10 +628,6 @@ private fun infoRows(anime: Anime): List<Pair<String, String>> = listOfNotNull(
     anime.genres.takeIf { it.isNotEmpty() }?.let { g -> "Genres" to g.joinToString(", ") { it.name } },
 )
 
-/**
- * AnYme's header: a 200dp banner with the toolbar on it, and the cover and the two round buttons
- * sitting half on the banner, half below it.
- */
 @Composable
 private fun Header(
     anime: Anime,
@@ -658,23 +636,19 @@ private fun Header(
     onShare: () -> Unit,
     onCast: () -> Unit,
 ) {
-    // Which picture is open full-screen: the background banner or the cover.
     var viewImage by remember { mutableStateOf<String?>(null) }
     val banner = anime.bannerUrl ?: anime.imageUrl
     val bannerHeight = 200.dp
     val overhang = 28.dp
     Box(Modifier.fillMaxWidth().height(bannerHeight + overhang)) {
         Box(Modifier.fillMaxWidth().height(bannerHeight).background(Kanbu.CardRaised)) {
-            // Tap the background image to see it full-screen
             AsyncImage(banner, "Background image", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clickable { viewImage = banner })
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0x99000000), 0.35f to Color(0x33000000), 1f to Color(0x55000000))))
-            // Toolbar over the banner: back, title with its ▼, OPTIONS on the far right
             Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack, modifier = Modifier.size(56.dp)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
                 Spacer(Modifier.width(12.dp))
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                     Text(anime.titles().shown(), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    // ▼: the other versions of the title, tap to copy
                     TitleInfoButton(anime.titles(), size = 22.dp)
                 }
                 Text(
@@ -687,9 +661,9 @@ private fun Header(
             anime.imageUrl, anime.title, contentScale = ContentScale.Crop,
             modifier = Modifier.align(Alignment.BottomStart).padding(start = 15.dp).size(100.dp, 135.dp)
                 .clip(RoundedCornerShape(2.dp)).background(Kanbu.Card)
-                .clickable { viewImage = anime.imageUrl }, // tap the cover to see it full-screen
+                .clickable { viewImage = anime.imageUrl },
         )
-        // 56dp buttons centred on the banner's bottom edge
+        // overhang - 28dp centres the 56dp buttons on the banner's bottom edge.
         Row(Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = overhang - 28.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             RoundButton(Icons.Filled.Share, "Share", onShare)
             RoundButton(Icons.Filled.Cast, "Cast", onCast)
@@ -698,13 +672,11 @@ private fun Header(
     viewImage?.let { url -> CoverViewer(url, anime.titles().shown(), onDismiss = { viewImage = null }) }
 }
 
-/** One row of the OPTIONS sheet. */
 private data class OptionItem(val icon: androidx.compose.ui.graphics.vector.ImageVector, val label: String, val accent: Boolean = false, val gapAfter: Boolean = false, val onClick: () -> Unit)
 
-/** AnYme's OPTIONS sheet: a panel sliding over the right of the screen, one icon + label per row. */
 @Composable
 private fun OptionsSheet(items: List<OptionItem>, onDismiss: () -> Unit) {
-    // Drawn over the page itself (not in a dialog window), so it runs the full height like AnYme's sheet.
+    // Drawn over the page, not in a dialog window, so it runs the full screen height.
     BackHandler(onBack = onDismiss)
     run {
         Box(Modifier.fillMaxSize().background(Color(0x99000000)).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss)) {
@@ -729,7 +701,6 @@ private fun OptionsSheet(items: List<OptionItem>, onDismiss: () -> Unit) {
     }
 }
 
-/** Every title the show goes by; tap one to copy it. */
 @Composable
 private fun SynonymsDialog(anime: Anime, onDismiss: () -> Unit) {
     val context = LocalContext.current
@@ -754,7 +725,6 @@ private fun copyText(context: Context, text: String) {
     Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
 }
 
-/** Pins a home-screen shortcut that opens this anime, with its cover as the icon. */
 private suspend fun pinShortcut(context: Context, anime: Anime, label: String) {
     if (!ShortcutManagerCompat.isRequestPinShortcutSupported(context)) {
         Toast.makeText(context, "Your launcher doesn't support shortcuts", Toast.LENGTH_SHORT).show()
@@ -783,7 +753,6 @@ private fun RoundButton(icon: androidx.compose.ui.graphics.vector.ImageVector, d
     ) { Icon(icon, description, tint = Color(0xFF111A29), modifier = Modifier.size(28.dp)) }
 }
 
-/** Outlined pill with a coloured round icon (AnYme's "Discuss" / "MyAnimeList" buttons). */
 @Composable
 private fun PillButton(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, iconColor: Color, onClick: () -> Unit) {
     OutlinedButton(
@@ -813,7 +782,6 @@ private fun CharacterContent(state: LoadState<List<CharacterRole>>, content: @Co
     }
 }
 
-/** 110x170 character picture with a dark top gradient and a heart, name underneath. */
 @Composable
 private fun CharacterTile(role: CharacterRole, favorite: Boolean, modifier: Modifier, onToggle: () -> Unit) {
     val c = role.character
@@ -837,7 +805,6 @@ private fun CharacterTile(role: CharacterRole, favorite: Boolean, modifier: Modi
     }
 }
 
-/** AnYme's status row: icon over value for status, progress, score and Bookmark. */
 @Composable
 private fun StatusRow(
     entry: LibraryEntry?,
@@ -882,8 +849,6 @@ private fun StatusCell(icon: androidx.compose.ui.graphics.vector.ImageVector, va
         Text(value, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = color, maxLines = 1)
     }
 }
-
-// ---- Dialogs (AnYme style: navy box, bold centred title, flat tiles) ----
 
 @Composable
 private fun AnYmeDialog(title: String, onDismiss: () -> Unit, sideMargin: androidx.compose.ui.unit.Dp = 12.dp, content: @Composable () -> Unit) {
@@ -962,10 +927,7 @@ private fun ProgressDialog(initial: Int, max: Int?, onSave: (Int) -> Unit, onDis
     }
 }
 
-/**
- * Progress for shows with a known episode count: a box per episode. Tapping one sets your progress to
- * that episode (every box up to it turns blue); tapping the last watched one steps back by one.
- */
+/** Tapping a box sets progress to that episode; tapping the last watched one steps back by one. */
 @Composable
 private fun EpisodeGridDialog(watched: Int, total: Int, onSet: (Int) -> Unit, onDismiss: () -> Unit) {
     var current by remember { mutableStateOf(watched.coerceIn(0, total)) }

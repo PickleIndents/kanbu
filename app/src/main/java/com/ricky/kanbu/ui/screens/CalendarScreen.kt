@@ -65,7 +65,6 @@ import java.util.Locale
 private val DAYS = listOf("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 private val DATE_FORMAT = DateTimeFormatter.ofPattern("MMMM dd HH:mm", Locale.ENGLISH)
 
-/** AnYme's calendar: ALL, MY SHOWS, then a tab per weekday; one card per airing episode with a bell. */
 @Composable
 fun CalendarScreen(onOpenAnime: (Int) -> Unit) {
     val context = LocalContext.current

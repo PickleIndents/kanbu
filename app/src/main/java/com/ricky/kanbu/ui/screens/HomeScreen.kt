@@ -52,7 +52,6 @@ import com.ricky.kanbu.ui.components.KanbuTopBar
 import com.ricky.kanbu.ui.theme.Kanbu
 import kotlinx.coroutines.launch
 
-/** AnYme's tab order. */
 private val HOME_TABS = listOf(ListStatus.WATCHING, ListStatus.PLANNED, ListStatus.ON_HOLD, ListStatus.COMPLETED, ListStatus.DROPPED)
 
 private enum class Sort(val label: String) { UPDATED("Last updated"), TITLE("Title"), SCORE("Your score"), PROGRESS("Progress") }
@@ -104,7 +103,6 @@ fun HomeScreen(onOpenAnime: (Int) -> Unit, onSettings: () -> Unit, onSearch: () 
             IconButton(onClick = { sortDialog = true }) { Icon(Icons.AutoMirrored.Filled.Sort, "Sort", tint = Color.White, modifier = Modifier.size(28.dp)) }
         }
         KanbuTabs(titles, tab, { tab = it })
-        // Opens the search over your whole list (every status).
         ListSearchBar(onSearchList)
 
         when {
@@ -154,7 +152,6 @@ fun HomeScreen(onOpenAnime: (Int) -> Unit, onSettings: () -> Unit, onSearch: () 
     }
 }
 
-/** "Search your list" bar under the Home tabs; tapping it opens the search over your whole list. */
 @Composable
 private fun ListSearchBar(onClick: () -> Unit) {
     Row(

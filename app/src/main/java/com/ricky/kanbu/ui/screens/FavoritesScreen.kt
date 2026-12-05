@@ -55,7 +55,6 @@ import com.ricky.kanbu.ui.components.rememberLoad
 import com.ricky.kanbu.ui.theme.Kanbu
 import kotlinx.coroutines.launch
 
-/** Kanon's features: favourite characters, episode notes, and the most-favourited characters across users. */
 @Composable
 fun FavoritesScreen(onOpenAnime: (Int) -> Unit) {
     val context = LocalContext.current

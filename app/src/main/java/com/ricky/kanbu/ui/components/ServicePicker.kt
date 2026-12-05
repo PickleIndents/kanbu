@@ -45,16 +45,11 @@ import com.ricky.kanbu.ui.theme.Kanbu
 /** How a debrid service is stored as the remembered "service" choice: "debrid:TORBOX". */
 const val DEBRID_CHOICE_PREFIX = "debrid:"
 
-/** "#F88B24" -> Color, or null. */
 private fun parseColor(hex: String?): Color? = runCatching {
     Color(android.graphics.Color.parseColor(hex ?: return null))
 }.getOrNull()
 
-/**
- * AnYme's "Select Your Preferred Host" dialog: a "Remember For All Anime" checkbox, then two tabs.
- * Sites: the official services Kanbu links to, with language filter chips; picking one opens it.
- * Debrid: your connected debrid services; picking one makes the Watch button play episodes with it.
- */
+/** Picking a debrid service makes the Watch button play episodes through it; picking a site opens it. */
 @Composable
 fun ServicePickerDialog(
     services: List<StreamLink>,
@@ -71,7 +66,6 @@ fun ServicePickerDialog(
     var language by remember { mutableStateOf<String?>(null) }
     val languages = services.mapNotNull { it.language?.takeIf { l -> l.isNotBlank() } }.distinct().sorted()
     val shown = services.filter { language == null || it.language == language }
-    // Your remembered service is the recommended one; otherwise the first listed.
     val recommended = services.firstOrNull { it.name == preferred }?.name ?: services.firstOrNull()?.name
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -124,7 +118,6 @@ fun ServicePickerDialog(
     }
 }
 
-/** The Debrid tab: one card per connected service, or a way to connect one. */
 @Composable
 private fun DebridTab(services: List<DebridService>, picked: DebridService?, onPick: (DebridService) -> Unit, onConnect: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

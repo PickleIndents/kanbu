@@ -13,10 +13,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ricky.kanbu.ui.theme.Kanbu
 
-/**
- * AnYme 11's tab bar: 40dp tall, upper-case letter-spaced labels, white when selected,
- * faded otherwise, and a thick white indicator the full width of the tab.
- */
 @Composable
 fun KanbuTabs(titles: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     ScrollableTabRow(

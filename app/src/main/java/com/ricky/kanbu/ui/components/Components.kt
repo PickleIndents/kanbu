@@ -65,8 +65,6 @@ import coil.compose.AsyncImage
 import com.ricky.kanbu.ui.theme.Kanbu
 import kotlinx.coroutines.CancellationException
 
-// ---- Loading helper ----
-
 sealed interface Load<out T> {
     data object Loading : Load<Nothing>
     data class Ok<T>(val value: T) : Load<T>
@@ -109,7 +107,6 @@ fun LoadingBox(modifier: Modifier = Modifier) {
     }
 }
 
-/** AnYme's error state: a centred message with a filled RETRY button under it. */
 @Composable
 fun ErrorBox(message: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -119,7 +116,6 @@ fun ErrorBox(message: String, onRetry: () -> Unit, modifier: Modifier = Modifier
     }
 }
 
-/** AnYme's empty state: centred text, optionally with a button (LOGIN, etc.). */
 @Composable
 fun EmptyState(
     title: String,
@@ -145,7 +141,6 @@ fun EmptyState(
     }
 }
 
-/** Filled blue button with bold upper-case label (AnYme's LOGIN / RETRY). */
 @Composable
 fun AccentButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = Kanbu.Primary, enabled: Boolean = true) {
     Button(
@@ -158,7 +153,6 @@ fun AccentButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifie
     ) { Text(text.uppercase(), fontWeight = FontWeight.Bold, letterSpacing = 1.sp, fontSize = 14.sp) }
 }
 
-/** Outlined blue button (AnYme's REGISTER / ADD TO PROFILE). */
 @Composable
 fun OutlineAccentButton(
     text: String,
@@ -181,12 +175,9 @@ fun OutlineAccentButton(
     }
 }
 
-// ---- Toolbar ----
-
 /** Opens the side menu; provided by the root so every screen's hamburger works. */
 val LocalOpenDrawer = staticCompositionLocalOf<() -> Unit> { {} }
 
-/** AnYme's 56dp toolbar: hamburger (or back), 20sp bold title, actions on the right. */
 @Composable
 fun KanbuTopBar(
     title: String,
@@ -219,7 +210,6 @@ fun KanbuTopBar(
     }
 }
 
-/** Upper-case text action in the toolbar (AnYme's TODAY / OPTIONS / INFO). */
 @Composable
 fun ToolbarTextAction(text: String, onClick: () -> Unit) {
     Text(
@@ -232,12 +222,6 @@ fun ToolbarTextAction(text: String, onClick: () -> Unit) {
     )
 }
 
-// ---- Section cards (Discover, anime page) ----
-
-/**
- * AnYme's section card: #172233, 12dp from the screen edge, big bold title with an optional
- * underlined link on the right ("View All", "More Information").
- */
 @Composable
 fun SectionCard(
     title: String,
@@ -263,7 +247,6 @@ fun SectionCard(
     }
 }
 
-/** Underlined white link text (AnYme's "View All", "Pick a different site"). */
 @Composable
 fun LinkText(text: String, onClick: () -> Unit, color: Color = Color.White) {
     Text(
@@ -276,7 +259,6 @@ fun LinkText(text: String, onClick: () -> Unit, color: Color = Color.White) {
     )
 }
 
-/** Rounded outline chip (AnYme's TV / Upcoming / Airing / Movies and genre chips). */
 @Composable
 fun OutlineChip(text: String, onClick: () -> Unit, selected: Boolean = false, small: Boolean = false) {
     Text(
@@ -294,14 +276,8 @@ fun OutlineChip(text: String, onClick: () -> Unit, selected: Boolean = false, sm
     )
 }
 
-// ---- Cover cards ----
-
 data class CardBadge(val text: String, val color: Color = Kanbu.Badge)
 
-/**
- * AnYme 11's cover card: 105x165 cover with a dark badge in the top-right corner (TV, "2h ago"),
- * two-line title, then a small footer line (★ score, EP 11, 7/12...).
- */
 @Composable
 fun CoverCard(
     title: String,
@@ -379,7 +355,6 @@ fun CoverCard(
     }
 }
 
-/** A horizontal row of cover cards inside a section card. */
 @Composable
 fun <T> CoverRow(items: List<T>, key: (T) -> Any, card: @Composable (T) -> Unit) {
     LazyRow(contentPadding = PaddingValues(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -387,7 +362,6 @@ fun <T> CoverRow(items: List<T>, key: (T) -> Any, card: @Composable (T) -> Unit)
     }
 }
 
-/** Kept for screens that show a grid of cards. */
 @Composable
 fun AnimeCard(
     title: String,
@@ -423,24 +397,19 @@ fun <T> CardGrid(
     }
 }
 
-/** Kept for older screens; same look as the toolbar title. */
 @Composable
 fun ScreenTitle(text: String, modifier: Modifier = Modifier, actions: @Composable RowScope.() -> Unit = {}) =
     KanbuTopBar(text, modifier, actions = actions)
 
-// ---- Formatting ----
-
-/** "7/12 (58%)" like AnYme's progress line. */
 fun progressText(watched: Int, total: Int?): String =
     if (total != null && total > 0) "$watched/$total (${watched * 100 / total}%)" else "$watched/?"
 
-/** "9.13" from MAL/Jikan, "9.0" from AniList (whole percent scores). */
+/** Two decimals for MAL/Jikan ("9.13"), one for AniList's whole-percent scores ("9.0"). */
 fun formatScore(score: Double?): String? = score?.let {
     val two = String.format(java.util.Locale.US, "%.2f", it)
     if (two.endsWith("0")) two.dropLast(1) else two
 }
 
-/** "2h ago", "3d ago" (AnYme's "0d ago" badge). */
 fun timeAgo(epochSeconds: Long): String {
     val minutes = (System.currentTimeMillis() / 1000 - epochSeconds).coerceAtLeast(0) / 60
     return when {
@@ -450,7 +419,7 @@ fun timeAgo(epochSeconds: Long): String {
     }
 }
 
-/** AnYme's countdown: "2d 4h 12m" until, or "3h 5m ago" after. */
+/** "2d 4h 12m" before [epochSeconds], "3h 5m ago" after. */
 fun countdown(epochSeconds: Long): String {
     var diff = epochSeconds - System.currentTimeMillis() / 1000
     val past = diff < 0

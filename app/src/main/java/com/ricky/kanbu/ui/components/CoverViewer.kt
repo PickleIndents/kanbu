@@ -36,10 +36,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 
-/**
- * Full-screen cover image: pinch to zoom, drag to move when zoomed, double-tap to zoom in/out,
- * tap the X or press Back to close.
- */
 @Composable
 fun CoverViewer(imageUrl: String?, title: String, onDismiss: () -> Unit) {
     var scale by remember { mutableFloatStateOf(1f) }
@@ -59,7 +55,6 @@ fun CoverViewer(imageUrl: String?, title: String, onDismiss: () -> Unit) {
                                 if (scale > 1f) {
                                     scale = 1f; offset = Offset.Zero
                                 } else {
-                                    // Zoom in around the tapped spot
                                     scale = 2.5f
                                     offset = (Offset(size.width / 2f, size.height / 2f) - tap) * 1.5f
                                 }

@@ -112,10 +112,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
-// ======================================================================
-// Chooser: AnYme's "How do you want to explore Anime?"
-// ======================================================================
-
 enum class SearchMode(val label: String, val route: String) {
     TITLE("By Title", "search"),
     FILTERS("Using Search Filters", "advsearch"),
@@ -147,10 +143,6 @@ fun SearchChooserDialog(onPick: (SearchMode) -> Unit, onDismiss: () -> Unit) {
     )
 }
 
-// ======================================================================
-// By Title (AnYme's FastAnimeSearchActivity)
-// ======================================================================
-
 @Composable
 fun SearchScreen(onOpenAnime: (Int) -> Unit, onBack: () -> Unit = {}, onOpenGenre: (String) -> Unit = {}, initialQuery: String = "") {
     val context = LocalContext.current
@@ -172,7 +164,6 @@ fun SearchScreen(onOpenAnime: (Int) -> Unit, onBack: () -> Unit = {}, onOpenGenr
     }
 
     Column(Modifier.fillMaxSize()) {
-        // Search bar in the toolbar
         Row(Modifier.fillMaxWidth().height(56.dp).background(Kanbu.Background), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack, modifier = Modifier.size(52.dp)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Kanbu.Accent) }
             TextField(
@@ -196,7 +187,6 @@ fun SearchScreen(onOpenAnime: (Int) -> Unit, onBack: () -> Unit = {}, onOpenGenr
             )
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Kanbu.Divider))
-        // Hide Already Added
         Row(
             Modifier.fillMaxWidth().background(Kanbu.Card).clickable { setHideAdded(!hideAdded) }.padding(start = 4.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -204,7 +194,6 @@ fun SearchScreen(onOpenAnime: (Int) -> Unit, onBack: () -> Unit = {}, onOpenGenr
             Checkbox(hideAdded, setHideAdded, colors = CheckboxDefaults.colors(checkedColor = Kanbu.Accent, checkmarkColor = Kanbu.Background, uncheckedColor = Kanbu.TextDim))
             Text("Hide Already Added", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
         }
-        // Genre buttons
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 5.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             GENRES.forEach { g -> FilledPill(g) { onOpenGenre(g) } }
         }
@@ -243,7 +232,6 @@ fun SearchScreen(onOpenAnime: (Int) -> Unit, onBack: () -> Unit = {}, onOpenGenr
     }
 }
 
-/** Filled blue rounded button (AnYme's genre buttons and Local Search filter pills). */
 @Composable
 private fun FilledPill(text: String, icon: ImageVector? = null, onClick: () -> Unit) {
     Row(
@@ -258,7 +246,6 @@ private fun FilledPill(text: String, icon: ImageVector? = null, onClick: () -> U
     }
 }
 
-/** AnYme's search result: cover, title, "Score | type eps", synopsis, then an Add to Profile / More Info bar. */
 @Composable
 private fun SearchResultRow(anime: Anime, entry: LibraryEntry?, onAdd: () -> Unit, onInfo: () -> Unit) {
     Column(Modifier.padding(vertical = 5.dp).fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(Kanbu.Card)) {
@@ -270,7 +257,6 @@ private fun SearchResultRow(anime: Anime, entry: LibraryEntry?, onAdd: () -> Uni
             Column(Modifier.weight(1f).height(120.dp).padding(start = 8.dp, top = 4.dp, end = 4.dp)) {
                 Row(verticalAlignment = Alignment.Top) {
                     Text(anime.titles().shown(), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 19.sp, modifier = Modifier.weight(1f))
-                    // ▼: the other versions of the title, tap to copy
                     TitleInfoButton(anime.titles(), size = 18.dp)
                 }
                 Spacer(Modifier.height(3.dp))
@@ -303,10 +289,6 @@ private fun BarButton(icon: ImageVector, text: String, modifier: Modifier, onCli
     }
 }
 
-// ======================================================================
-// Using Search Filters (AnYme's AdvancedSearchV3Activity)
-// ======================================================================
-
 private val SHOW_TYPES = listOf("TV" to "TV", "MOVIE" to "Movies", "SPECIAL" to "Specials", "OVA" to "OVA", "ONA" to "ONA")
 private val MIN_SCORES = (9 downTo 1).toList()
 private val START_YEARS = listOf(2025, 2020, 2015, 2010, 2005, 2000, 1995)
@@ -332,7 +314,6 @@ fun AdvancedSearchScreen(onBack: () -> Unit, onOpenAnime: (Int) -> Unit) {
                     else AnimeGrid(list, library.associateBy { it.animeId }, onOpenAnime)
                 }
             }
-            // Dim the results while the filter sheet is up
             if (open) Box(Modifier.fillMaxSize().background(Color(0x99000000)).clickable { open = false })
             FilterSheet(
                 filter = filter,
@@ -345,7 +326,6 @@ fun AdvancedSearchScreen(onBack: () -> Unit, onOpenAnime: (Int) -> Unit) {
     }
 }
 
-/** The blue "Filters" bar that slides up into AnYme's chip panel. */
 @Composable
 private fun FilterSheet(filter: SearchFilter, open: Boolean, onToggle: () -> Unit, onChange: (SearchFilter) -> Unit, modifier: Modifier) {
     val context = LocalContext.current
@@ -403,7 +383,7 @@ private fun FilterSheet(filter: SearchFilter, open: Boolean, onToggle: () -> Uni
                     MIN_EPISODES.forEach { n -> FilterChip(n.toString(), filter.minEpisodes == n) { onChange(filter.copy(minEpisodes = if (filter.minEpisodes == n) null else n)) } }
                 }
                 FilterGroup("Other Filters") {
-                    // AniList doesn't record dubs, so this one can't work; kept greyed out to match AnYme.
+                    // AniList doesn't record dubs, so this chip stays disabled.
                     FilterChip("Dub", selected = false, enabled = false) {
                         Toast.makeText(context, "AniList doesn't track which shows are dubbed", Toast.LENGTH_SHORT).show()
                     }
@@ -424,7 +404,6 @@ private fun FilterGroup(title: String, scroll: Boolean = true, content: @Composa
     }
 }
 
-/** Outline chip that fills blue when selected. */
 @Composable
 private fun FilterChip(text: String, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
     val border = if (enabled) Kanbu.Accent else Kanbu.NavInactive
@@ -442,10 +421,6 @@ private fun FilterChip(text: String, selected: Boolean, enabled: Boolean = true,
             .padding(horizontal = 12.dp, vertical = 5.dp),
     )
 }
-
-// ======================================================================
-// By Season (AnYme's SeasonalAnimeActivity)
-// ======================================================================
 
 private data class Season(val name: String, val year: Int) {
     val label get() = "${name.lowercase().replaceFirstChar { it.uppercase() }} $year"
@@ -500,7 +475,6 @@ fun SeasonalScreen(onBack: () -> Unit, onOpenAnime: (Int) -> Unit) {
     if (genreDialog) GenrePickerDialog(genres, onDone = { genres = it; genreDialog = false }, onDismiss = { genreDialog = false })
 }
 
-/** AnYme's "Pick Genres" checkbox list. */
 @Composable
 private fun GenrePickerDialog(selected: Set<String>, onDone: (Set<String>) -> Unit, onDismiss: () -> Unit) {
     var picked by remember { mutableStateOf(selected) }
@@ -527,10 +501,6 @@ private fun GenrePickerDialog(selected: Set<String>, onDone: (Set<String>) -> Un
         dismissButton = { if (picked.isNotEmpty()) TextButton(onClick = { onDone(emptySet()) }) { Text("Clear", color = Kanbu.TextDim) } },
     )
 }
-
-// ======================================================================
-// See Recommendations (AnYme's UserRecsActivity; AnYme got these from Kanon)
-// ======================================================================
 
 private enum class RecSource(val label: String) {
     TOP("Your highest scores"),
@@ -618,10 +588,6 @@ fun RecommendationsScreen(onBack: () -> Unit, onOpenAnime: (Int) -> Unit, onSett
     }
 }
 
-// ======================================================================
-// Filter my Shows (AnYme's LocalAnimeSearchActivity)
-// ======================================================================
-
 @Composable
 fun LocalSearchScreen(
     onBack: () -> Unit,
@@ -635,12 +601,11 @@ fun LocalSearchScreen(
     val library by app.library.observeAll().collectAsState(initial = emptyList())
     val loggedIn by app.auth.loggedIn.collectAsState()
     var text by rememberSaveable { mutableStateOf("") }
-    // What the list is filtered by: the text as it was when you last pressed Enter.
+    // The text as of the last Enter press, not the live field.
     var submitted by rememberSaveable { mutableStateOf("") }
     val keyboardFocus = LocalFocusManager.current
     var searching by rememberSaveable { mutableStateOf(startSearching) }
     val focus = remember { FocusRequester() }
-    // Opening the search field puts the cursor in it, keyboard up.
     LaunchedEffect(searching) { if (searching) runCatching { focus.requestFocus() } }
     var genre by rememberSaveable { mutableStateOf<String?>(null) }
     var type by rememberSaveable { mutableStateOf<String?>(null) }
@@ -675,11 +640,9 @@ fun LocalSearchScreen(
                 IconButton(onClick = { searching = true }) { Icon(Icons.Filled.Search, "Search", tint = Color.White, modifier = Modifier.size(28.dp)) }
             }
         }
-        // Genre / Series Type / Minimum Score pills
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Box {
                 ChevronPill(genre ?: "Genre") { menu = "genre" }
-                // Genres in a 3-column grid, "Any genre" across the top.
                 DropdownMenu(menu == "genre", { menu = null }, containerColor = Kanbu.Card, modifier = Modifier.width(348.dp)) {
                     Column(Modifier.padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         GenreCell("Any genre", genre == null, Modifier.fillMaxWidth()) { genre = null; menu = null }
@@ -731,7 +694,6 @@ fun LocalSearchScreen(
                 (minScore == null || e.score >= (minScore ?: 0)) &&
                 (genre == null || genres?.get(e.animeId)?.contains(genre) == true)
         }.sortedBy { it.title.lowercase() }
-        // How many shows match, and how many of their episodes you've watched.
         Text(
             "${"%,d".format(results.size)} ${if (results.size == 1) "show" else "shows"} · ${"%,d".format(results.sumOf { it.watched })} episodes watched",
             color = Kanbu.TextDim, fontSize = 14.sp, fontWeight = FontWeight.Medium,
@@ -739,7 +701,6 @@ fun LocalSearchScreen(
         )
         if (results.isEmpty()) {
             if (submitted.isNotBlank()) {
-                // Nothing on your list: offer the same search across all anime.
                 EmptyState(
                     "Not on your list",
                     "None of your shows match \"$submitted\".",
@@ -767,7 +728,6 @@ fun LocalSearchScreen(
     }
 }
 
-/** "Filter my Shows" dropdown pill: fully rounded, light blue, a ⌄ chevron, bold label (AnYme). */
 @Composable
 private fun ChevronPill(text: String, onClick: () -> Unit) {
     Row(
@@ -780,7 +740,6 @@ private fun ChevronPill(text: String, onClick: () -> Unit) {
     }
 }
 
-/** One genre in the Genre menu's grid; the picked one is blue. */
 @Composable
 private fun GenreCell(text: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Box(

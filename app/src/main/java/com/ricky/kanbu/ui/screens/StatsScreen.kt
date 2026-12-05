@@ -66,7 +66,6 @@ import kotlin.math.PI
 import kotlin.math.ceil
 import kotlin.math.sin
 
-/** AnYme's Stats tab: level card, stat tiles and the score distribution chart, worked out from your own list. */
 @Composable
 fun StatsScreen(
     onSettings: () -> Unit,
@@ -100,7 +99,7 @@ fun StatsScreen(
         val completed = library.count { it.status == ListStatus.COMPLETED.key }
         val scored = library.filter { it.score > 0 }
         val mean = if (scored.isEmpty()) null else scored.sumOf { it.score }.toDouble() / scored.size
-        // About 24 minutes per episode, MAL's usual figure.
+        // ~24 minutes per episode, MAL's usual figure.
         val days = episodes * 24 / 60.0 / 24.0
         val level = Level.from(Level.xpOf(episodes, completed, notes.size, favorites.size))
         val since = remember { SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.US).format(Date(app.settings.firstUsedAt)) }
@@ -108,7 +107,6 @@ fun StatsScreen(
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
             LevelCard(level)
 
-            // Two-column tiles; blue underlined labels, values underlined when they lead somewhere.
             TileRow(
                 { StatTile("Kanbu User Since:", since, Modifier.weight(1f)) },
                 { StatTile("Favorites Added:", favorites.size.toString(), Modifier.weight(1f), onClick = onOpenFavorites) },
@@ -171,7 +169,6 @@ fun StatsScreen(
     }
 }
 
-/** "Level: 34 / Moe (144/150 XP)" over AnYme's blue wave. */
 @Composable
 private fun LevelCard(level: Level) {
     Box(
@@ -181,7 +178,6 @@ private fun LevelCard(level: Level) {
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-            // Back wave (darker), then the bright front wave that fills the top of the card.
             fun wave(base: Float, amp: Float, phase: Float, color: Color) {
                 val path = Path().apply {
                     moveTo(0f, 0f)
@@ -198,7 +194,6 @@ private fun LevelCard(level: Level) {
             }
             wave(h * 0.48f, h * 0.10f, 2.2f, Color(0xFF1F5F94))
             wave(h * 0.30f, h * 0.12f, 0.4f, Kanbu.Accent)
-            // Thin progress line along the bottom: how far into this level you are.
             drawRect(Color(0x33FFFFFF), Offset(0f, h - 4.dp.toPx()), Size(w, 4.dp.toPx()))
             drawRect(Kanbu.Accent, Offset(0f, h - 4.dp.toPx()), Size(w * level.progress, 4.dp.toPx()))
         }
@@ -211,7 +206,6 @@ private fun LevelCard(level: Level) {
 
 @Composable
 private fun TileRow(left: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit, right: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
-    // Same height for both tiles in a row
     Row(
         Modifier.padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth().height(IntrinsicSize.Min),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -236,7 +230,6 @@ private fun StatTile(label: String, value: String, modifier: Modifier, onClick: 
     }
 }
 
-/** AnYme's score chart: scores 1-10 along the top, gridlines, a bar per score with its count above it. */
 @Composable
 private fun ScoreDistribution(counts: List<Int>, unranked: Int, onOpenScore: (Int) -> Unit) {
 
@@ -245,14 +238,12 @@ private fun ScoreDistribution(counts: List<Int>, unranked: Int, onOpenScore: (In
             .clip(RoundedCornerShape(4.dp)).background(Kanbu.Card).padding(12.dp),
     ) {
         Text("Score Distribution", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-        // Tap to list the shows you haven't scored yet
         Text(
             "$unranked unranked shows", color = Kanbu.Accent, fontSize = 15.sp, fontWeight = FontWeight.Medium,
             textDecoration = TextDecoration.Underline,
             modifier = Modifier.clickable(enabled = unranked > 0) { onOpenScore(0) }.padding(vertical = 2.dp),
         )
         Spacer(Modifier.height(10.dp))
-        // Tap a bar to list the shows with that score
         ScoreBarChart(counts, onBarClick = onOpenScore)
     }
 }
@@ -268,7 +259,7 @@ private fun BarRow(label: String, count: Int, fraction: Float, color: Color) {
     }
 }
 
-/** Your shows with one score, or (score 0) the ones you've started but not scored. Opened from the Stats chart. */
+/** Your shows with one score; score 0 lists the ones started but not scored. */
 @Composable
 fun ScoredShowsScreen(score: Int, onBack: () -> Unit, onOpenAnime: (Int) -> Unit) {
     val context = LocalContext.current

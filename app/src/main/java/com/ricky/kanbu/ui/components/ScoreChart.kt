@@ -23,7 +23,6 @@ import kotlin.math.ceil
 import kotlin.math.log10
 import kotlin.math.pow
 
-/** 950 -> "950", 12345 -> "12.3k", 2_400_000 -> "2.4M" */
 fun compactNumber(n: Int): String = when {
     n < 1_000 -> n.toString()
     n < 1_000_000 -> String.format(Locale.US, if (n < 10_000) "%.1fk" else "%.0fk", n / 1_000.0).replace(".0k", "k")
@@ -39,11 +38,7 @@ private fun niceStep(max: Int): Int {
     return nice.toInt()
 }
 
-/**
- * AnYme's score chart: scores 1-10 along the top, gridlines, one bar per score with its count above.
- * [highlight] (1-10) draws that bar in a second colour, e.g. your own score. Bars are tappable when
- * [onBarClick] is given.
- */
+/** [highlight] (1-10) draws that bar in a second colour; bars are tappable when [onBarClick] is given. */
 @Composable
 fun ScoreBarChart(
     counts: List<Int>,

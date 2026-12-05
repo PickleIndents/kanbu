@@ -14,10 +14,7 @@ import androidx.work.WorkerParameters
 import com.ricky.kanbu.appContainer
 import java.util.concurrent.TimeUnit
 
-/**
- * Sync while the app is closed. Android runs this even after the app is swiped away or the phone
- * restarts, when there's a network connection and the battery isn't low.
- */
+/** Android runs this even after the app is swiped away or the phone restarts, when online and the battery isn't low. */
 object BackgroundSync {
     private const val PERIODIC = "kanbu-periodic-sync"
     private const val CATCH_UP = "kanbu-catch-up-sync"
@@ -28,7 +25,7 @@ object BackgroundSync {
         .setRequiresBatteryNotLow(true)
         .build()
 
-    /** Every few hours: new-episode alerts, and (when signed in) the MAL list and notes/favourites from other devices. */
+    /** Every few hours: episode alerts, plus the MAL list and notes/favourites when signed in. */
     fun schedulePeriodic(context: Context) {
         val request = PeriodicWorkRequestBuilder<SyncWorker>(INTERVAL_HOURS, TimeUnit.HOURS)
             .setConstraints(constraints)
@@ -37,10 +34,7 @@ object BackgroundSync {
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.KEEP, request)
     }
 
-    /**
-     * Soon after a local change: makes sure it reaches MAL and the sync server even if the app is
-     * closed right away or there's no signal yet (it waits for a connection).
-     */
+    /** Waits for a connection, so a change still goes out if the app is closed right away. */
     fun scheduleCatchUp(context: Context) {
         val request = OneTimeWorkRequestBuilder<SyncWorker>()
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
@@ -64,13 +58,13 @@ class SyncWorker(appContext: Context, params: WorkerParameters) : CoroutineWorke
         val app = applicationContext.appContainer()
         val failures = mutableListOf<Throwable>()
 
-        // 1. Sync first (when signed in), so the alerts below know your latest episode progress.
+        // Sync first so the alerts below know the latest episode progress.
         if (app.auth.loggedIn.value) {
             app.library.sync().exceptionOrNull()?.let { failures += it }
             app.sync.syncNow().exceptionOrNull()?.let { failures += it }
         }
 
-        // 2. New-episode notifications; works without a MAL sign-in too.
+        // Works without a MAL sign-in too.
         runCatching { app.alerts.check(app.library.all()) }.exceptionOrNull()?.let { failures += it }
 
         // Retry later only for problems that can go away (network, server busy); not for sign-in problems.

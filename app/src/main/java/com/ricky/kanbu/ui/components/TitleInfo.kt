@@ -35,7 +35,6 @@ import com.ricky.kanbu.ui.theme.Kanbu
 /** The title language picked in Settings; provided once at the root. */
 val LocalTitleLanguage = staticCompositionLocalOf { TitleLanguage.ROMAJI }
 
-/** Shorthand for "this title in the language picked in Settings". */
 @Composable
 fun Titles.shown(): String = pick(LocalTitleLanguage.current)
 
@@ -45,10 +44,7 @@ private fun TitleLanguage.otherLabel() = when (this) {
     TitleLanguage.NATIVE -> "Japanese"
 }
 
-/**
- * The ▼ next to a title (as in AnYme's toolbar). It opens a small "Titles" panel with the other
- * versions of the title, e.g. "Original: Fullmetal Alchemist: Brotherhood"; tapping one copies it.
- */
+/** The ▼ next to a title: lists the other versions of the title; tapping one copies it. */
 @Composable
 fun TitleInfoButton(titles: Titles, modifier: Modifier = Modifier, size: Dp = 24.dp, tint: Color = Color.White) {
     val context = LocalContext.current

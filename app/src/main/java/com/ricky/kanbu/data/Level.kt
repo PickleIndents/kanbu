@@ -1,17 +1,9 @@
 package com.ricky.kanbu.data
 
-/**
- * AnYme-style level: everything you do in Kanbu earns XP, and each level needs a bit more than the last.
- *  - 1 XP per episode watched
- *  - 10 XP per completed show
- *  - 5 XP per episode note
- *  - 3 XP per favourite character
- */
 data class Level(val level: Int, val rank: String, val xpIntoLevel: Int, val xpForLevel: Int, val totalXp: Int) {
     val progress: Float get() = if (xpForLevel == 0) 0f else xpIntoLevel.toFloat() / xpForLevel
 
     companion object {
-        /** XP needed to go from [level] to the next one: 50 at level 1, about 150 by level 34. */
         fun xpFor(level: Int) = 50 + 3 * level
 
         fun rankFor(level: Int) = when {
