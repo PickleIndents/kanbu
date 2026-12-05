@@ -64,7 +64,7 @@ data class MalListStatus(
     @SerialName("num_episodes_watched") val watched: Int = 0,
 )
 
-class MalException(message: String) : Exception(message)
+open class MalException(message: String) : Exception(message)
 
 // ---- Auth ----
 
@@ -148,9 +148,11 @@ class MalAuth(context: Context, private val http: OkHttpClient, private val json
                     .build()
             )
             prefs.getString("access", null)
-        } catch (e: MalException) {
-            logout() // refresh token rejected: the user has to sign in again
+        } catch (e: MalSignInRejected) {
+            logout() // MAL rejected the refresh token: the user has to sign in again
             null
+        } catch (e: MalException) {
+            null // MAL down or rate-limiting: stay signed in and try again next time
         }
     }
 
@@ -163,6 +165,8 @@ class MalAuth(context: Context, private val http: OkHttpClient, private val json
         val request = Request.Builder().url(TOKEN_URL).post(form).build()
         http.newCall(request).execute().use { response ->
             val body = response.body?.string().orEmpty()
+            // 400/401 mean the token itself was refused; anything else is a temporary problem.
+            if (response.code == 400 || response.code == 401) throw MalSignInRejected("MyAnimeList sign-in expired (HTTP ${response.code})")
             if (!response.isSuccessful) throw MalException("MyAnimeList sign-in failed (HTTP ${response.code})")
             val token = json.decodeFromString<TokenResponse>(body)
             prefs.edit()
@@ -235,3 +239,6 @@ class MalApi(private val http: OkHttpClient, private val json: Json, private val
             throw MalException("MyAnimeList request failed")
         }
 }
+
+/** MyAnimeList refused the sign-in itself (expired or revoked), as opposed to being unreachable. */
+class MalSignInRejected(message: String) : MalException(message)

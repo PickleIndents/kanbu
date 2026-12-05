@@ -30,9 +30,24 @@ android {
         buildConfigField("String", "SYNC_BASE_URL", "\"$syncBaseUrl\"")
     }
 
+    // Release builds are signed with your own key (paths and passwords in local.properties, never in git),
+    // so every new APK installs over the last one and keeps your sign-ins and data.
+    val releaseStore = localProps.getProperty("release.storeFile")?.trim()?.takeIf { it.isNotEmpty() }
+    signingConfigs {
+        if (releaseStore != null) {
+            create("release") {
+                storeFile = file(releaseStore)
+                storePassword = localProps.getProperty("release.storePassword")
+                keyAlias = localProps.getProperty("release.keyAlias")
+                keyPassword = localProps.getProperty("release.keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            if (releaseStore != null) signingConfig = signingConfigs.getByName("release")
         }
     }
 
