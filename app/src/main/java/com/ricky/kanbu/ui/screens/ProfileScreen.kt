@@ -149,6 +149,7 @@ fun ProfileScreen(onBack: () -> Unit = {}) {
         if (loggedIn) CloudSyncPanel()
         TitlesPanel()
         NotificationsPanel()
+        AdultContentPanel()
         DebridPanel()
 
         Panel {
@@ -306,6 +307,38 @@ private fun TitlesPanel() {
 }
 
 /** New-episode notifications (EpisodeAlerts runs in the background worker, signed in or not). */
+/** Settings → Adult content: the app-wide 18+ switch. Turning it on asks you to confirm your age. */
+@Composable
+private fun AdultContentPanel() {
+    val context = LocalContext.current
+    val app = remember { context.appContainer() }
+    val on by app.settings.showAdult.collectAsState()
+    var confirm by remember { mutableStateOf(false) }
+    Panel {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Adult content (18+)", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                Text("Show hentai and other 18+ anime in lists, search and recommendations", color = Kanbu.TextDim, fontSize = 13.sp)
+            }
+            Switch(
+                checked = on,
+                onCheckedChange = { want -> if (want) confirm = true else app.settings.setShowAdult(false) },
+                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Kanbu.Accent),
+            )
+        }
+    }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            containerColor = Kanbu.Card,
+            title = { Text("Show adult content?", color = Color.White) },
+            text = { Text("This shows anime rated 18+, including explicit cover images. Only turn it on if you're 18 or older.", color = Kanbu.Text) },
+            confirmButton = { TextButton(onClick = { confirm = false; app.settings.setShowAdult(true) }) { Text("I'm 18 or older", color = Kanbu.Accent) } },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel", color = Kanbu.TextDim) } },
+        )
+    }
+}
+
 @Composable
 private fun NotificationsPanel() {
     val context = LocalContext.current

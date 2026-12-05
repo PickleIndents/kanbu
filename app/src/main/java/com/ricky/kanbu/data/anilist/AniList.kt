@@ -1,5 +1,6 @@
 package com.ricky.kanbu.data.anilist
 
+import com.ricky.kanbu.data.ContentFilter
 import com.ricky.kanbu.data.jikan.Anime
 import com.ricky.kanbu.data.jikan.AnimeRef
 import com.ricky.kanbu.data.jikan.Broadcast
@@ -244,7 +245,7 @@ class AniListApi(private val http: OkHttpClient, private val json: Json) {
         return post<AlPageData>(query).page.airingSchedules
             .mapNotNull { a ->
                 val m = a.media ?: return@mapNotNull null
-                if (m.isAdult || m.idMal == null) return@mapNotNull null
+                if (!ContentFilter.allows(m.isAdult) || m.idMal == null) return@mapNotNull null
                 AiredEpisode(m.toAnime(), a.episode, a.airingAt)
             }
             .distinctBy { it.anime.malId }
@@ -268,7 +269,7 @@ class AniListApi(private val http: OkHttpClient, private val json: Json) {
         return post<AlPageData>(query).page.airingSchedules
             .mapNotNull { a ->
                 val m = a.media ?: return@mapNotNull null
-                if (m.isAdult || m.idMal == null) return@mapNotNull null
+                if (!ContentFilter.allows(m.isAdult) || m.idMal == null) return@mapNotNull null
                 m.toAnime(airingOverride = a)
             }
             .distinctBy { it.malId }
@@ -346,7 +347,7 @@ class AniListApi(private val http: OkHttpClient, private val json: Json) {
                 "{ pageInfo { hasNextPage } nodes { $listFields } } } }"
             val studio = post<AlStudioData>(query, buildJsonObject { put("name", name) }).studio
                 ?: throw AniListException("AniList doesn't know the studio $name")
-            all += studio.media.nodes.filter { it.idMal != null && !it.isAdult }.map { it.toAnime() }
+            all += studio.media.nodes.filter { it.idMal != null && ContentFilter.allows(it.isAdult) }.map { it.toAnime() }
             if (!studio.media.pageInfo.hasNextPage) break
         }
         return all.distinctBy { it.malId }
@@ -380,7 +381,7 @@ class AniListApi(private val http: OkHttpClient, private val json: Json) {
         return post<AlPageData>(query).page.airingSchedules
             .mapNotNull { airing ->
                 val media = airing.media ?: return@mapNotNull null
-                if (media.isAdult || media.idMal == null) return@mapNotNull null
+                if (!ContentFilter.allows(media.isAdult) || media.idMal == null) return@mapNotNull null
                 media.toAnime(airingOverride = airing)
             }
             .distinctBy { it.malId }
@@ -420,7 +421,7 @@ class AniListApi(private val http: OkHttpClient, private val json: Json) {
         return media(query).recommendations?.nodes.orEmpty().mapNotNull { node ->
             val rec = node.mediaRecommendation ?: return@mapNotNull null
             val id = rec.idMal ?: return@mapNotNull null
-            if (rec.isAdult) return@mapNotNull null
+            if (!ContentFilter.allows(rec.isAdult)) return@mapNotNull null
             Recommendation(AnimeRef(id, rec.title.romaji ?: "", Images(ImageSet(rec.coverImage?.large, rec.coverImage?.large)), rec.title.english, rec.title.native))
         }
     }
@@ -442,9 +443,9 @@ class AniListApi(private val http: OkHttpClient, private val json: Json) {
         variables: JsonObject? = null,
         fields: String = listFields,
     ): List<Anime> {
-        val query = "query $varDecl { Page(page: $pageNo, perPage: $perPage) { media(type: ANIME, isAdult: false, $args) { $fields } } }"
+        val query = "query $varDecl { Page(page: $pageNo, perPage: $perPage) { media(type: ANIME, ${if (ContentFilter.showAdult) "" else "isAdult: false, "}$args) { $fields } } }"
         return post<AlPageData>(query, variables).page.media
-            .filter { it.idMal != null && !it.isAdult }
+            .filter { it.idMal != null && ContentFilter.allows(it.isAdult) }
             .map { it.toAnime() }
             .distinctBy { it.malId }
     }
@@ -574,7 +575,7 @@ internal fun AlMedia.toAnime(airingOverride: AlAiring? = null): Anime {
         related = relations?.edges.orEmpty().mapNotNull { edge ->
             val node = edge.node ?: return@mapNotNull null
             val id = node.idMal ?: return@mapNotNull null
-            if (node.isAdult) return@mapNotNull null
+            if (!ContentFilter.allows(node.isAdult)) return@mapNotNull null
             RelatedAnime(
                 relation = edge.relationType.orEmpty().lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() },
                 entry = AnimeRef(id, node.title.romaji ?: "", Images(ImageSet(node.coverImage?.large, node.coverImage?.large)), node.title.english, node.title.native),

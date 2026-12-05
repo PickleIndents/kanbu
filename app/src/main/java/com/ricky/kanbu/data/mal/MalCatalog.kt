@@ -159,7 +159,9 @@ class MalCatalog(private val http: OkHttpClient, private val json: Json, private
 
     private suspend fun get(path: String): String = withContext(Dispatchers.IO) {
         if (!isAvailable) throw MalException("No MyAnimeList Client ID in this build")
-        val request = Request.Builder().url(base + path).header("X-MAL-CLIENT-ID", clientId).build()
+        // MAL leaves adult shows out unless nsfw=true is sent.
+        val full = if (com.ricky.kanbu.data.ContentFilter.showAdult) path + (if ('?' in path) "&" else "?") + "nsfw=true" else path
+        val request = Request.Builder().url(base + full).header("X-MAL-CLIENT-ID", clientId).build()
         try {
             http.newCall(request).execute().use { r ->
                 val body = r.body?.string().orEmpty()

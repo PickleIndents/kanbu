@@ -69,10 +69,14 @@ import com.ricky.kanbu.ui.components.timeAgo
 import com.ricky.kanbu.ui.theme.Kanbu
 
 /** AniList's genre list (the ones it lets you filter by). */
-val GENRES = listOf(
+private val BASE_GENRES = listOf(
     "Action", "Adventure", "Comedy", "Drama", "Ecchi", "Fantasy", "Horror", "Mahou Shoujo", "Mecha", "Music",
     "Mystery", "Psychological", "Romance", "Sci-Fi", "Slice of Life", "Sports", "Supernatural", "Thriller",
 )
+
+/** AniList's genres; Hentai only appears with Settings → Adult content on. */
+val GENRES: List<String>
+    get() = if (com.ricky.kanbu.data.ContentFilter.showAdult) BASE_GENRES + "Hentai" else BASE_GENRES
 
 /** AniList tags for who a show is aimed at (MAL counted these as genres). */
 val DEMOGRAPHICS = listOf("Shounen", "Seinen", "Shoujo", "Josei", "Kids")

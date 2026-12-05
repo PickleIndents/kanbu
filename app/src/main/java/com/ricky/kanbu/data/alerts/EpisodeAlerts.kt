@@ -141,7 +141,7 @@ class EpisodeAlerts(context: Context, private val http: OkHttpClient, private va
             result.page.airingSchedules.forEach { s ->
                 val media = s.media ?: return@forEach
                 val id = media.idMal ?: return@forEach
-                if (media.isAdult) return@forEach
+                if (!com.ricky.kanbu.data.ContentFilter.allows(media.isAdult)) return@forEach
                 out += AiredEpisode(id, media.title.english ?: media.title.romaji ?: "", s.episode, s.airingAt)
             }
             if (!result.page.pageInfo.hasNextPage) break

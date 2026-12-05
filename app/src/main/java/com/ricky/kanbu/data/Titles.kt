@@ -75,6 +75,16 @@ class AppSettings(context: Context) {
         _bookmarks.value = next
     }
 
+    private val _showAdult = MutableStateFlow(prefs.getBoolean("show_adult", false).also { ContentFilter.showAdult = it })
+    /** Settings → Adult content (18+). Off by default. */
+    val showAdult: StateFlow<Boolean> = _showAdult.asStateFlow()
+
+    fun setShowAdult(on: Boolean) {
+        prefs.edit().putBoolean("show_adult", on).apply()
+        ContentFilter.showAdult = on
+        _showAdult.value = on
+    }
+
     /** Streaming service picked with "Remember For All Anime" (its name, e.g. "Crunchyroll"), or null. */
     var preferredService: String?
         get() = prefs.getString("preferred_service", null)

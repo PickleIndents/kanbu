@@ -147,23 +147,25 @@ data class JikanThemes(val openings: List<String> = emptyList(), val endings: Li
 data class JikanNews(val title: String = "", val url: String = "", val date: String = "", val excerpt: String = "", val images: Images? = null)
 
 class JikanApi(private val http: OkHttpClient, private val json: Json) {
+    /** Jikan hides adult shows only when asked to, so ask unless 18+ is on. */
+    private fun sfw() = if (com.ricky.kanbu.data.ContentFilter.showAdult) "" else "&sfw=true"
 
     private val base = "https://api.jikan.moe/v4"
     private val gate = Mutex()
     private var lastRequestAt = 0L
 
-    suspend fun seasonNow(page: Int = 1): List<Anime> = list("/seasons/now?page=$page&sfw=true")
-    suspend fun upcoming(page: Int = 1): List<Anime> = list("/seasons/upcoming?page=$page&sfw=true")
-    suspend fun topAiring(page: Int = 1): List<Anime> = list("/top/anime?filter=airing&page=$page&sfw=true")
-    suspend fun topAllTime(page: Int = 1): List<Anime> = list("/top/anime?page=$page&sfw=true")
-    suspend fun popular(page: Int = 1): List<Anime> = list("/top/anime?filter=bypopularity&page=$page&sfw=true")
+    suspend fun seasonNow(page: Int = 1): List<Anime> = list("/seasons/now?page=$page${sfw()}")
+    suspend fun upcoming(page: Int = 1): List<Anime> = list("/seasons/upcoming?page=$page${sfw()}")
+    suspend fun topAiring(page: Int = 1): List<Anime> = list("/top/anime?filter=airing&page=$page${sfw()}")
+    suspend fun topAllTime(page: Int = 1): List<Anime> = list("/top/anime?page=$page${sfw()}")
+    suspend fun popular(page: Int = 1): List<Anime> = list("/top/anime?filter=bypopularity&page=$page${sfw()}")
 
     /** [day] is one of monday..sunday. */
-    suspend fun schedule(day: String): List<Anime> = list("/schedules?filter=$day&sfw=true&limit=25")
+    suspend fun schedule(day: String): List<Anime> = list("/schedules?filter=$day${sfw()}&limit=25")
 
     suspend fun search(query: String, page: Int = 1): List<Anime> {
         val q = URLEncoder.encode(query, "UTF-8")
-        return list("/anime?q=$q&page=$page&sfw=true&order_by=members&sort=desc")
+        return list("/anime?q=$q&page=$page${sfw()}&order_by=members&sort=desc")
     }
 
     suspend fun anime(id: Int): Anime = single("/anime/$id/full")
