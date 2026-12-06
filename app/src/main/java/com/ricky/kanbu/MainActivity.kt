@@ -356,7 +356,6 @@ private fun KanbuRoot(
                             onOpenAnime = openAnime,
                             onSearch = { chooser = true },
                             onOpenList = { kind, arg -> nav.navigate(if (kind == "recent") "recent" else "list/$kind?arg=${android.net.Uri.encode(arg)}") },
-                            onSettings = { nav.navigate("settings") },
                         )
                     }
                     composable("calendar") { CalendarScreen(openAnime) }

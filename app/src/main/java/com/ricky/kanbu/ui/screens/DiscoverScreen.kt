@@ -115,20 +115,18 @@ fun DiscoverScreen(
     onOpenAnime: (Int) -> Unit,
     onSearch: () -> Unit,
     onOpenList: (kind: String, arg: String) -> Unit,
-    onSettings: () -> Unit,
 ) {
     var tab by rememberSaveable { mutableStateOf(0) }
     Column(Modifier.fillMaxSize()) {
         KanbuTopBar("Discover") {
             IconButton(onClick = onSearch) { Icon(Icons.Filled.Search, "Search", tint = Color.White, modifier = Modifier.size(28.dp)) }
         }
-        KanbuTabs(listOf("Shows", "Genres", "Retro", "Categories", "Characters"), tab, { tab = it })
+        KanbuTabs(listOf("Shows", "Genres", "Retro", "Categories"), tab, { tab = it })
         when (tab) {
             0 -> ShowsTab(onOpenAnime, onOpenList)
             1 -> GenresTab(onOpenAnime, onOpenList)
             2 -> RetroTab(onOpenAnime, onOpenList)
-            3 -> CategoriesTab(onOpenList)
-            else -> TopCharactersTab(onOpenAnime, onSettings)
+            else -> CategoriesTab(onOpenList)
         }
     }
 }
@@ -279,33 +277,6 @@ private fun GroupHeader(text: String) {
         text.uppercase(), color = Kanbu.TextDim, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp,
         modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 4.dp),
     )
-}
-
-/** The characters Kanbu users favourite most, from the sync server. */
-@Composable
-private fun TopCharactersTab(onOpenAnime: (Int) -> Unit, onSettings: () -> Unit) {
-    val context = LocalContext.current
-    val app = remember { context.appContainer() }
-    val loggedIn by app.auth.loggedIn.collectAsState()
-    val syncState by app.sync.state.collectAsState()
-    if (!loggedIn || !syncState.enabled) {
-        EmptyState("", "Sign in with MyAnimeList and turn on sync to see the characters Kanbu users love most.", action = "Login", onAction = onSettings)
-        return
-    }
-    val top = rememberLoad("top-characters") { app.sync.topFavorites(25) }
-    LoadContent(top) { list ->
-        if (list.isEmpty()) EmptyState("", "Nobody has favourited a character yet.")
-        else CardGrid(list, key = { it.characterId }) { c ->
-            CoverCard(
-                title = c.name,
-                imageUrl = c.imageUrl,
-                onClick = { if (c.animeId > 0) onOpenAnime(c.animeId) },
-                width = null,
-                badge = CardBadge("♥ ${c.favoritedBy}", Kanbu.Heart),
-                footer = c.animeTitle,
-            )
-        }
-    }
 }
 
 @Composable
