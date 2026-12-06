@@ -4,6 +4,7 @@ import android.content.Context
 import com.ricky.kanbu.data.jikan.Anime
 import com.ricky.kanbu.data.jikan.AnimeRef
 import com.ricky.kanbu.data.local.LibraryEntry
+import com.ricky.kanbu.ui.theme.Kanbu
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -77,6 +78,15 @@ class AppSettings(context: Context) {
         prefs.edit().putBoolean("show_adult", on).apply()
         ContentFilter.showAdult = on
         _showAdult.value = on
+    }
+
+    private val _oledTheme = MutableStateFlow(prefs.getBoolean("oled_theme", false).also { Kanbu.oled = it })
+    val oledTheme: StateFlow<Boolean> = _oledTheme.asStateFlow()
+
+    fun setOledTheme(on: Boolean) {
+        prefs.edit().putBoolean("oled_theme", on).apply()
+        Kanbu.oled = on
+        _oledTheme.value = on
     }
 
     var preferredService: String?

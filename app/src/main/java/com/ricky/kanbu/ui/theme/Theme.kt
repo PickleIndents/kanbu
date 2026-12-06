@@ -6,6 +6,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
@@ -18,9 +22,12 @@ import com.ricky.kanbu.R
 import com.ricky.kanbu.data.ListStatus
 
 object Kanbu {
-    val Background = Color(0xFF111A29)    // page, toolbar, tabs, bottom bar
-    val Card = Color(0xFF172233)          // section cards, list rows
-    val CardRaised = Color(0xFF1E2C42)
+    /** OLED mode: pure black pages and near-black cards. Snapshot state, so every screen recomposes when it flips. */
+    var oled by mutableStateOf(false)
+
+    val Background get() = if (oled) Color.Black else Color(0xFF111A29)       // page, toolbar, tabs, bottom bar
+    val Card get() = if (oled) Color(0xFF0F1013) else Color(0xFF172233)       // section cards, list rows
+    val CardRaised get() = if (oled) Color(0xFF1B1D22) else Color(0xFF1E2C42)
     val Accent = Color(0xFF42A5F5)        // selected nav item, chip outlines, links
     val Primary = Color(0xFF2196F3)       // filled buttons
     val Secondary = Color(0xFF333D4C)     // the "+1" style button
@@ -55,7 +62,7 @@ val GoogleSans = FontFamily(
     Font(R.font.google_sans, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700))),
 )
 
-private val colors = darkColorScheme(
+private fun colors() = darkColorScheme(
     primary = Kanbu.Primary,
     onPrimary = Color.White,
     secondary = Kanbu.Accent,
@@ -93,5 +100,6 @@ private val typography = Typography(
 
 @Composable
 fun KanbuTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = colors, typography = typography, content = content)
+    val colorScheme = remember(Kanbu.oled) { colors() }
+    MaterialTheme(colorScheme = colorScheme, typography = typography, content = content)
 }

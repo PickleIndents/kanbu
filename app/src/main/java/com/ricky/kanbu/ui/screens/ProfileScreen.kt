@@ -148,9 +148,11 @@ fun ProfileScreen(onBack: () -> Unit = {}) {
         }
 
         if (loggedIn) CloudSyncPanel()
+        AppearancePanel()
         TitlesPanel()
         NotificationsPanel()
         DebridPanel()
+        StoragePanel()
 
         Panel {
             Text("Your list", style = MaterialTheme.typography.titleMedium, color = Color.White)
@@ -269,6 +271,63 @@ private fun CloudSyncPanel() {
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel", color = Kanbu.TextDim) } },
         )
+    }
+}
+
+/** Saved anime data and cover images: how much space they take, and a way to clear them. */
+@OptIn(coil.annotation.ExperimentalCoilApi::class)
+@Composable
+private fun StoragePanel() {
+    val context = LocalContext.current
+    val app = remember { context.appContainer() }
+    val scope = rememberCoroutineScope()
+    var bytes by remember { mutableStateOf<Long?>(null) }
+    var refresh by remember { mutableStateOf(0) }
+    LaunchedEffect(refresh) {
+        val images = withContext(Dispatchers.IO) { coil.Coil.imageLoader(context).diskCache?.size ?: 0L }
+        bytes = app.catalog.cache.sizeBytes() + images
+    }
+    Panel {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Cache", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                Text(
+                    "Saved anime data and covers, so pages open fast and work offline." +
+                        (bytes?.let { " Using ${android.text.format.Formatter.formatShortFileSize(context, it)}." } ?: ""),
+                    color = Kanbu.TextDim, fontSize = 13.sp,
+                )
+            }
+            TextButton(onClick = {
+                scope.launch {
+                    app.catalog.cache.clear()
+                    withContext(Dispatchers.IO) {
+                        coil.Coil.imageLoader(context).let { it.memoryCache?.clear(); it.diskCache?.clear() }
+                    }
+                    refresh++
+                    Toast.makeText(context, "Cache cleared", Toast.LENGTH_SHORT).show()
+                }
+            }) { Text("Clear", color = Kanbu.Accent) }
+        }
+    }
+}
+
+@Composable
+private fun AppearancePanel() {
+    val context = LocalContext.current
+    val app = remember { context.appContainer() }
+    val oled by app.settings.oledTheme.collectAsState()
+    Panel {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("OLED theme", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                Text("Pure black background, easier on OLED screens and battery", color = Kanbu.TextDim, fontSize = 13.sp)
+            }
+            Switch(
+                checked = oled,
+                onCheckedChange = { app.settings.setOledTheme(it) },
+                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Kanbu.Accent),
+            )
+        }
     }
 }
 

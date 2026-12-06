@@ -187,13 +187,7 @@ fun SearchScreen(onOpenAnime: (Int) -> Unit, onBack: () -> Unit = {}, onOpenGenr
             )
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Kanbu.Divider))
-        Row(
-            Modifier.fillMaxWidth().background(Kanbu.Card).clickable { setHideAdded(!hideAdded) }.padding(start = 4.dp, end = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Checkbox(hideAdded, setHideAdded, colors = CheckboxDefaults.colors(checkedColor = Kanbu.Accent, checkmarkColor = Kanbu.Background, uncheckedColor = Kanbu.TextDim))
-            Text("Hide Already Added", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-        }
+        com.ricky.kanbu.ui.components.CheckboxBar("Hide Already Added", hideAdded, setHideAdded)
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 5.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             GENRES.forEach { g -> FilledPill(g) { onOpenGenre(g) } }
         }

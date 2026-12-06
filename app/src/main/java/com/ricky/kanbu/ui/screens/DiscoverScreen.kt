@@ -67,6 +67,7 @@ import com.ricky.kanbu.ui.components.formatScore
 import com.ricky.kanbu.ui.components.rememberLoad
 import com.ricky.kanbu.ui.components.timeAgo
 import com.ricky.kanbu.ui.theme.Kanbu
+import kotlinx.coroutines.launch
 
 /** The genres AniList lets you filter by. */
 private val BASE_GENRES = listOf(
@@ -160,7 +161,7 @@ private fun ShowsTab(onOpenAnime: (Int) -> Unit, onOpenList: (String, String) ->
                 GENRES.forEach { g -> OutlineChip(g, { onOpenList("genre", g) }, small = true) }
             }
         }
-        SectionCard("Recently Released") {
+        SectionCard("Recently Released", link = "View All", onLink = { onOpenList("recent", "") }) {
             when (val l = recent.load) {
                 Load.Loading -> LoadingBox()
                 is Load.Err -> ErrorBox(l.message, recent.retry)
@@ -169,6 +170,7 @@ private fun ShowsTab(onOpenAnime: (Int) -> Unit, onOpenList: (String, String) ->
                         title = ep.anime.titles().shown(),
                         imageUrl = ep.anime.imageUrl,
                         onClick = { onOpenAnime(ep.anime.malId) },
+                        width = DISCOVER_CARD_WIDTH,
                         badge = CardBadge(timeAgo(ep.airedAt)),
                         footer = "EP ${ep.episode}",
                     )
@@ -178,6 +180,9 @@ private fun ShowsTab(onOpenAnime: (Int) -> Unit, onOpenList: (String, String) ->
         Spacer(Modifier.height(12.dp))
     }
 }
+
+/** Discover's rows use bigger covers than the 105dp default elsewhere. */
+private val DISCOVER_CARD_WIDTH = 125.dp
 
 @Composable
 private fun AnimeRow(
@@ -195,6 +200,7 @@ private fun AnimeRow(
                 title = a.titles().shown(),
                 imageUrl = a.imageUrl,
                 onClick = { onOpenAnime(a.malId) },
+                width = DISCOVER_CARD_WIDTH,
                 badge = if (showType && a.type != null) CardBadge(a.type) else null,
                 bottomBadge = entry?.let { ListStatus.of(it.status).let { s -> CardBadge(s.label, Kanbu.statusColor(s)) } },
                 score = formatScore(a.score),
@@ -331,7 +337,218 @@ fun AnimeListScreen(kind: String, arg: String, onBack: () -> Unit, onOpenAnime: 
     Column(Modifier.fillMaxSize()) {
         KanbuTopBar(kindTitle(kind, arg), onBack = onBack)
         Box(Modifier.fillMaxSize()) {
-            LoadContent(state) { list -> AnimeGrid(list, library.associateBy { it.animeId }, onOpenAnime) }
+            LoadContent(state) { first ->
+                if (kind != "studio") PagedAnimeGrid(first, kind, arg, library.associateBy { it.animeId }, onOpenAnime)
+                else AnimeGrid(first, library.associateBy { it.animeId }, onOpenAnime)
+            }
         }
+    }
+}
+
+/** "View all" from an anime page's Recommendations: a grid that keeps fetching pages, skipping shows you've completed. */
+@Composable
+fun AnimeRecsScreen(animeId: Int, onBack: () -> Unit, onOpenAnime: (Int) -> Unit) {
+    val context = LocalContext.current
+    val app = remember { context.appContainer() }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val library by app.library.observeAll().collectAsState(initial = emptyList())
+    val byId = remember(library) { library.associateBy { it.animeId } }
+    var showCompleted by rememberSaveable { mutableStateOf(false) }
+    val completed = remember(library, showCompleted) {
+        // Planned, on-hold and dropped shows stay visible; only ones you've seen or are watching are hidden.
+        if (showCompleted) emptySet()
+        else library.filter { it.status == ListStatus.COMPLETED.key || it.status == ListStatus.WATCHING.key }.map { it.animeId }.toSet()
+    }
+    var all by remember(animeId) { mutableStateOf(emptyList<com.ricky.kanbu.data.jikan.Recommendation>()) }
+    var nextPage by remember(animeId) { mutableStateOf(1) }
+    var loading by remember(animeId) { mutableStateOf(false) }
+    var ended by remember(animeId) { mutableStateOf(false) }
+    var failed by remember(animeId) { mutableStateOf(false) }
+
+    fun loadMore() {
+        if (loading || ended) return
+        loading = true
+        failed = false
+        scope.launch {
+            // Keep fetching until a page adds something you'll see, or the source runs out,
+            // so a page of completed or repeated shows doesn't stall the grid.
+            while (!ended) {
+                val result = runCatching { app.catalog.recommendationsPage(animeId, nextPage) }
+                val page = result.getOrNull()
+                if (page == null) { failed = true; break }
+                nextPage++
+                if (page.isEmpty()) { ended = true; break }
+                val seen = all.map { it.entry.malId }.toSet()
+                val fresh = page.filterNot { it.entry.malId in seen || it.entry.malId == animeId }
+                all = all + fresh
+                if (fresh.any { it.entry.malId !in completed }) break
+            }
+            loading = false
+        }
+    }
+    androidx.compose.runtime.LaunchedEffect(animeId) { loadMore() }
+    val shown = all.filterNot { it.entry.malId in completed }
+    // Hiding completed shows can empty the grid; fetch more instead of sitting on a spinner.
+    androidx.compose.runtime.LaunchedEffect(showCompleted, shown.isEmpty(), loading) {
+        if (shown.isEmpty() && all.isNotEmpty() && !loading && !ended && !failed) loadMore()
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        KanbuTopBar("Recommendations", onBack = onBack)
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Kanbu.Divider))
+        com.ricky.kanbu.ui.components.CheckboxBar("Hide Completed & Watching", !showCompleted, { showCompleted = !it })
+        when {
+            shown.isEmpty() && failed -> ErrorBox("Couldn't load recommendations", onRetry = { loadMore() })
+            shown.isEmpty() && ended -> EmptyState("No recommendations", "Nothing to suggest for this show yet, apart from shows you've completed or are watching.")
+            shown.isEmpty() -> LoadingBox()
+            else -> CardGrid(
+                shown, key = { it.entry.malId },
+                onEndReached = { if (!failed) loadMore() },
+                footer = {
+                    Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                        when {
+                            loading -> androidx.compose.material3.CircularProgressIndicator(color = Kanbu.Accent, modifier = Modifier.size(28.dp))
+                            failed -> androidx.compose.material3.TextButton(onClick = { loadMore() }) { Text("Couldn't load more. Tap to retry", color = Kanbu.Accent) }
+                            else -> {}
+                        }
+                    }
+                },
+            ) { rec ->
+                val entry = byId[rec.entry.malId]
+                CoverCard(
+                    title = rec.entry.titles().shown(),
+                    imageUrl = rec.entry.imageUrl,
+                    onClick = { onOpenAnime(rec.entry.malId) },
+                    width = null,
+                    bottomBadge = entry?.let { ListStatus.of(it.status).let { s -> CardBadge(s.label, Kanbu.statusColor(s)) } },
+                )
+            }
+        }
+    }
+}
+
+/** "View All" from Discover's Recently Released: two weeks of new episodes, newest first, loading more as you scroll. */
+@Composable
+fun RecentlyAiredScreen(onBack: () -> Unit, onOpenAnime: (Int) -> Unit) {
+    val context = LocalContext.current
+    val app = remember { context.appContainer() }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var all by remember { mutableStateOf(emptyList<com.ricky.kanbu.data.anilist.AiredEpisode>()) }
+    var nextPage by remember { mutableStateOf(1) }
+    var loading by remember { mutableStateOf(false) }
+    var ended by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+
+    fun loadMore() {
+        if (loading || ended) return
+        loading = true
+        failed = false
+        scope.launch {
+            // One card per show (its newest episode, which an earlier page already has); skip pages with nothing new.
+            while (!ended) {
+                val page = runCatching { app.catalog.recentlyAiredPage(nextPage) }.getOrNull()
+                if (page == null) { failed = true; break }
+                nextPage++
+                if (page.isEmpty()) { ended = true; break }
+                val seen = all.map { it.anime.malId }.toSet()
+                val fresh = page.filterNot { it.anime.malId in seen }
+                all = all + fresh
+                if (fresh.isNotEmpty()) break
+            }
+            loading = false
+        }
+    }
+    androidx.compose.runtime.LaunchedEffect(Unit) { loadMore() }
+
+    Column(Modifier.fillMaxSize()) {
+        KanbuTopBar("Recently Released", onBack = onBack)
+        when {
+            all.isEmpty() && failed -> ErrorBox("Couldn't load recent episodes", onRetry = { loadMore() })
+            all.isEmpty() && ended -> EmptyState("Nothing new", "No episodes aired in the last two weeks.")
+            all.isEmpty() -> LoadingBox()
+            else -> CardGrid(
+                all, key = { it.anime.malId },
+                onEndReached = { if (!failed) loadMore() },
+                footer = { PagingFooter(loading, failed) { loadMore() } },
+            ) { ep ->
+                CoverCard(
+                    title = ep.anime.titles().shown(),
+                    imageUrl = ep.anime.imageUrl,
+                    onClick = { onOpenAnime(ep.anime.malId) },
+                    width = null,
+                    badge = CardBadge(timeAgo(ep.airedAt)),
+                    footer = "EP ${ep.episode}",
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PagingFooter(loading: Boolean, failed: Boolean, onRetry: () -> Unit) {
+    Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+        when {
+            loading -> androidx.compose.material3.CircularProgressIndicator(color = Kanbu.Accent, modifier = Modifier.size(28.dp))
+            failed -> androidx.compose.material3.TextButton(onClick = onRetry) { Text("Couldn't load more. Tap to retry", color = Kanbu.Accent) }
+            else -> {}
+        }
+    }
+}
+
+/** Genre and tag lists: starts from the first page and fetches the next AniList page as you near the bottom. */
+@Composable
+private fun PagedAnimeGrid(first: List<Anime>, kind: String, arg: String, library: Map<Int, LibraryEntry>, onOpenAnime: (Int) -> Unit) {
+    val context = LocalContext.current
+    val app = remember { context.appContainer() }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var list by remember(first) { mutableStateOf(first) }
+    var nextPage by remember(first) { mutableStateOf(2) }
+    var loading by remember(first) { mutableStateOf(false) }
+    var ended by remember(first) { mutableStateOf(first.isEmpty()) }
+    var failed by remember(first) { mutableStateOf(false) }
+
+    fun loadMore() {
+        if (loading || ended) return
+        loading = true
+        failed = false
+        scope.launch {
+            // Skip past pages that only repeat shows already listed, so the grid never stalls.
+            while (!ended) {
+                val page = runCatching { app.catalog.listPage(kind, arg, nextPage) }.getOrNull()
+                if (page == null) { failed = true; break }
+                nextPage++
+                if (page.isEmpty()) { ended = true; break }
+                val seen = list.map { it.malId }.toSet()
+                val fresh = page.filterNot { it.malId in seen }
+                list = list + fresh
+                if (fresh.isNotEmpty()) break
+            }
+            loading = false
+        }
+    }
+
+    CardGrid(
+        list, key = { it.malId },
+        onEndReached = { if (!failed) loadMore() },
+        footer = {
+            Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                when {
+                    loading -> androidx.compose.material3.CircularProgressIndicator(color = Kanbu.Accent, modifier = Modifier.size(28.dp))
+                    failed -> androidx.compose.material3.TextButton(onClick = { loadMore() }) { Text("Couldn't load more. Tap to retry", color = Kanbu.Accent) }
+                    else -> {}
+                }
+            }
+        },
+    ) { anime ->
+        val entry = library[anime.malId]
+        CoverCard(
+            title = anime.titles().shown(),
+            imageUrl = anime.imageUrl,
+            onClick = { onOpenAnime(anime.malId) },
+            width = null,
+            badge = anime.type?.let { CardBadge(it) },
+            bottomBadge = entry?.let { ListStatus.of(it.status).let { s -> CardBadge(s.label, Kanbu.statusColor(s)) } },
+            score = formatScore(anime.score),
+        )
     }
 }

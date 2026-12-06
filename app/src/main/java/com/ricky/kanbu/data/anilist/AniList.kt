@@ -125,6 +125,7 @@ data class AlRelations(val edges: List<AlRelationEdge> = emptyList())
 @Serializable
 data class AlRelationEdge(val relationType: String? = null, val node: AlMedia? = null)
 
+@Serializable
 data class AiredEpisode(val anime: Anime, val episode: Int, val airedAt: Long)
 
 @Serializable
@@ -205,28 +206,30 @@ class AniListApi(private val http: OkHttpClient, private val json: Json) {
         averageScore popularity season seasonYear isAdult nextAiringEpisode { airingAt episode }
     """.trimIndent()
 
-    suspend fun seasonNow(): List<Anime> {
+    suspend fun seasonNow(pageNo: Int = 1): List<Anime> {
         val (season, year) = currentSeason()
-        return page("season: $season, seasonYear: $year, sort: POPULARITY_DESC")
+        return page("season: $season, seasonYear: $year, sort: POPULARITY_DESC", pageNo = pageNo)
     }
 
-    suspend fun upcoming(): List<Anime> = page("status: NOT_YET_RELEASED, sort: POPULARITY_DESC")
-    suspend fun topAiring(): List<Anime> = page("status: RELEASING, sort: SCORE_DESC")
-    suspend fun popular(): List<Anime> = page("sort: POPULARITY_DESC")
-    suspend fun topAllTime(): List<Anime> = page("sort: SCORE_DESC")
+    suspend fun upcoming(pageNo: Int = 1): List<Anime> = page("status: NOT_YET_RELEASED, sort: POPULARITY_DESC", pageNo = pageNo)
+    suspend fun topAiring(pageNo: Int = 1): List<Anime> = page("status: RELEASING, sort: SCORE_DESC", pageNo = pageNo)
+    suspend fun popular(pageNo: Int = 1): List<Anime> = page("sort: POPULARITY_DESC", pageNo = pageNo)
+    suspend fun topAllTime(pageNo: Int = 1): List<Anime> = page("sort: SCORE_DESC", pageNo = pageNo)
 
-    suspend fun topByFormat(format: String): List<Anime> = page("format: $format, sort: SCORE_DESC")
+    suspend fun topByFormat(format: String, pageNo: Int = 1): List<Anime> = page("format: $format, sort: SCORE_DESC", pageNo = pageNo)
 
-    suspend fun byGenre(genre: String): List<Anime> = page(
+    suspend fun byGenre(genre: String, pageNo: Int = 1): List<Anime> = page(
         "genre: \$genre, sort: POPULARITY_DESC",
+        pageNo = pageNo,
         varDecl = "(\$genre: String)",
         variables = buildJsonObject { put("genre", genre) },
     )
 
-    suspend fun recentlyAired(hours: Int = 48): List<AiredEpisode> {
+    /** Episodes aired in the last [hours], newest first; [pageNo] walks further back within that window. */
+    suspend fun recentlyAired(hours: Int = 48, pageNo: Int = 1): List<AiredEpisode> {
         val now = Instant.now().epochSecond
         val query = """
-            query { Page(perPage: 50) { airingSchedules(airingAt_greater: ${now - hours * 3600}, airingAt_lesser: $now, sort: TIME_DESC) {
+            query { Page(page: $pageNo, perPage: 50) { airingSchedules(airingAt_greater: ${now - hours * 3600}, airingAt_lesser: $now, sort: TIME_DESC) {
               airingAt episode media { $listFields } } } }
         """.trimIndent()
         return post<AlPageData>(query).page.airingSchedules
@@ -297,8 +300,9 @@ class AniListApi(private val http: OkHttpClient, private val json: Json) {
             page("idMal_in: ${chunk.joinToString(",", "[", "]")}", fields = "id idMal isAdult genres")
         }.associate { it.malId to it.genres.map { g -> g.name } }
 
-    suspend fun byTag(tag: String): List<Anime> = page(
+    suspend fun byTag(tag: String, pageNo: Int = 1): List<Anime> = page(
         "tag: \$tag, minimumTagRank: $MIN_TAG_RANK, sort: POPULARITY_DESC",
+        pageNo = pageNo,
         varDecl = "(\$tag: String)",
         variables = buildJsonObject { put("tag", tag) },
     )
@@ -392,9 +396,9 @@ class AniListApi(private val http: OkHttpClient, private val json: Json) {
         }
     }
 
-    suspend fun recommendations(malId: Int): List<Recommendation> {
+    suspend fun recommendations(malId: Int, pageNo: Int = 1, perPage: Int = 15): List<Recommendation> {
         val query = """
-            query { Media(idMal: $malId, type: ANIME) { recommendations(perPage: 15, sort: RATING_DESC) {
+            query { Media(idMal: $malId, type: ANIME) { recommendations(page: $pageNo, perPage: $perPage, sort: RATING_DESC) {
               nodes { mediaRecommendation { idMal isAdult title { romaji english native } coverImage { large } } } } } }
         """.trimIndent()
         return media(query).recommendations?.nodes.orEmpty().mapNotNull { node ->

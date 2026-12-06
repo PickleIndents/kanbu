@@ -156,13 +156,14 @@ fun DetailScreen(
     onOpenStudio: (String) -> Unit = {},
     /** Plays a found episode; animeId and episode let the player mark it watched and resume it. */
     onPlay: (url: String, title: String, animeId: Int, episode: Int) -> Unit = { _, _, _, _ -> },
+    onOpenRecs: (Int) -> Unit = {},
 ) {
     val context = LocalContext.current
     val app = remember { context.appContainer() }
     val state = rememberLoad(animeId) { app.catalog.anime(animeId) }
 
     when (val load = state.load) {
-        is Load.Ok -> DetailContent(load.value, onBack, onOpenAnime, onSettings, onOpenGenre, onOpenStudio, onPlay)
+        is Load.Ok -> DetailContent(load.value, onBack, onOpenAnime, onSettings, onOpenGenre, onOpenStudio, onPlay, onOpenRecs)
         else -> Column(Modifier.fillMaxSize()) {
             com.ricky.kanbu.ui.components.KanbuTopBar("", onBack = onBack)
             LoadContent(state) {}
@@ -181,6 +182,7 @@ private fun DetailContent(
     onOpenGenre: (String) -> Unit,
     onOpenStudio: (String) -> Unit,
     onPlay: (url: String, title: String, animeId: Int, episode: Int) -> Unit,
+    onOpenRecs: (Int) -> Unit,
 ) {
     val context = LocalContext.current
     val app = remember { context.appContainer() }
@@ -192,7 +194,12 @@ private fun DetailContent(
     val notes by app.kanon.notesFor(anime.malId).collectAsState(initial = emptyList())
     val favoriteIds by app.kanon.favoriteIds().collectAsState(initial = emptyList())
     val characters = rememberLoad(anime.malId, "chars") { app.catalog.characters(anime.malId) }
-    val recommendations = rememberLoad(anime.malId, "recs") { app.catalog.recommendations(anime.malId).take(15) }
+    val recommendations = rememberLoad(anime.malId, "recs") { app.catalog.recommendations(anime.malId) }
+    val library by app.library.observeAll().collectAsState(initial = emptyList())
+    // Recommendations skip shows you've completed or are watching; planned ones still show.
+    val completedIds = remember(library) {
+        library.filter { it.status == ListStatus.COMPLETED.key || it.status == ListStatus.WATCHING.key }.map { it.animeId }.toSet()
+    }
     val sameStudio = rememberLoad(anime.malId, "studio") {
         anime.studios.firstOrNull()?.let { st -> app.catalog.byStudio(st.name).filter { it.malId != anime.malId }.take(20) }.orEmpty()
     }
@@ -313,27 +320,6 @@ private fun DetailContent(
                         }
                     }
                 }
-                item {
-                    SectionCard("Info", horizontalMargin = 7.dp) {
-                        val facts = listOfNotNull(
-                            anime.type,
-                            anime.episodes?.let { "$it episodes" },
-                            anime.status,
-                            anime.season?.let { s -> "${s.replaceFirstChar { it.uppercase() }} ${anime.year ?: ""}".trim() },
-                        ).joinToString(" · ")
-                        if (facts.isNotBlank()) Text(facts, color = Kanbu.Text, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 12.dp))
-                        anime.broadcast?.string?.takeIf { anime.airing }?.let {
-                            Text(it, color = Kanbu.Accent, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
-                        }
-                        Spacer(Modifier.height(14.dp))
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                            PillButton("Discuss", Icons.Filled.Forum, Color(0xFFFF4500)) {
-                                open("https://www.reddit.com/r/anime/search/?q=${Uri.encode(anime.title)}&restrict_sr=1")
-                            }
-                            PillButton("MyAnimeList", Icons.AutoMirrored.Filled.OpenInNew, Color(0xFF2E51A2)) { open(malUrl) }
-                        }
-                    }
-                }
                 if (anime.genres.isNotEmpty()) item {
                     SectionCard("Genres", horizontalMargin = 7.dp) {
                         FlowRow(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -387,6 +373,27 @@ private fun DetailContent(
                     }
                 }
                 item {
+                    SectionCard("Info", horizontalMargin = 7.dp) {
+                        val facts = listOfNotNull(
+                            anime.type,
+                            anime.episodes?.let { "$it episodes" },
+                            anime.status,
+                            anime.season?.let { s -> "${s.replaceFirstChar { it.uppercase() }} ${anime.year ?: ""}".trim() },
+                        ).joinToString(" · ")
+                        if (facts.isNotBlank()) Text(facts, color = Kanbu.Text, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 12.dp))
+                        anime.broadcast?.string?.takeIf { anime.airing }?.let {
+                            Text(it, color = Kanbu.Accent, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                            PillButton("Discuss", Icons.Filled.Forum, Color(0xFFFF4500)) {
+                                open("https://www.reddit.com/r/anime/search/?q=${Uri.encode(anime.title)}&restrict_sr=1")
+                            }
+                            PillButton("MyAnimeList", Icons.AutoMirrored.Filled.OpenInNew, Color(0xFF2E51A2)) { open(malUrl) }
+                        }
+                    }
+                }
+                item {
                     SectionCard("Characters", horizontalMargin = 7.dp, link = "View All", onLink = { tab = 2 }) {
                         CharacterContent(characters) { list ->
                             LazyRow(contentPadding = PaddingValues(horizontal = 9.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -399,16 +406,17 @@ private fun DetailContent(
                 }
                 if (anime.related.isNotEmpty()) item {
                     SectionCard("Related", horizontalMargin = 7.dp) {
-                        CoverRow(anime.related, key = { it.entry.malId }) { r ->
+                        CoverRow(anime.related.sortedBy { relationRank(it.relation) }, key = { it.entry.malId }) { r ->
                             CoverCard(r.entry.titles().shown(), r.entry.imageUrl, { onOpenAnime(r.entry.malId) }, badge = CardBadge(r.relation))
                         }
                     }
                 }
                 item {
                     val l = recommendations.load
-                    if (l is Load.Ok && l.value.isNotEmpty()) {
-                        SectionCard("Recommendations", horizontalMargin = 7.dp) {
-                            CoverRow(l.value, key = { it.entry.malId }) { rec ->
+                    val recs = (l as? Load.Ok)?.value?.filterNot { it.entry.malId in completedIds }?.take(15).orEmpty()
+                    if (recs.isNotEmpty()) {
+                        SectionCard("Recommendations", horizontalMargin = 7.dp, link = "View all", onLink = { onOpenRecs(anime.malId) }) {
+                            CoverRow(recs, key = { it.entry.malId }) { rec ->
                                 CoverCard(rec.entry.titles().shown(), rec.entry.imageUrl, { onOpenAnime(rec.entry.malId) })
                             }
                         }
@@ -663,8 +671,8 @@ private fun Header(
                 .clip(RoundedCornerShape(2.dp)).background(Kanbu.Card)
                 .clickable { viewImage = anime.imageUrl },
         )
-        // overhang - 28dp centres the 56dp buttons on the banner's bottom edge.
-        Row(Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = overhang - 28.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        // overhang - 22dp centres the 44dp buttons on the banner's bottom edge.
+        Row(Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = overhang - 22.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             RoundButton(Icons.Filled.Share, "Share", onShare)
             RoundButton(Icons.Filled.Cast, "Cast", onCast)
         }
@@ -745,12 +753,28 @@ private suspend fun pinShortcut(context: Context, anime: Anime, label: String) {
     ShortcutManagerCompat.requestPinShortcut(context, shortcut, null)
 }
 
+/** Sequels and prequels first, then the main story and side stories; alternatives, characters and the rest last. Stable sort keeps source order within a rank. */
+private fun relationRank(relation: String): Int {
+    val r = relation.lowercase()
+    return when {
+        r.startsWith("sequel") -> 0
+        r.startsWith("prequel") -> 1
+        r.startsWith("parent") || r.startsWith("full story") -> 2
+        r.startsWith("side story") -> 3
+        r.startsWith("spin") -> 4
+        r.startsWith("summary") || r.startsWith("compilation") -> 5
+        r.startsWith("alternative") -> 6
+        r.startsWith("character") -> 8
+        else -> 7
+    }
+}
+
 @Composable
 private fun RoundButton(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, onClick: () -> Unit) {
     Box(
-        Modifier.size(56.dp).clip(CircleShape).background(Kanbu.Accent).clickable(onClick = onClick),
+        Modifier.size(44.dp).clip(CircleShape).background(Kanbu.Accent).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Icon(icon, description, tint = Color(0xFF111A29), modifier = Modifier.size(28.dp)) }
+    ) { Icon(icon, description, tint = Color(0xFF111A29), modifier = Modifier.size(22.dp)) }
 }
 
 @Composable

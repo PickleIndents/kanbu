@@ -143,6 +143,13 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             hide(WindowInsetsCompat.Type.statusBars())
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
+        // Reading settings loads the saved theme before the first frame; also keep the window behind Compose in step.
+        val settings = appContainer().settings
+        lifecycleScope.launch {
+            settings.oledTheme.collect { oled ->
+                window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(if (oled) android.graphics.Color.BLACK else 0xFF111A29.toInt()))
+            }
+        }
         setContent { KanbuTheme { KanbuRoot(pendingAnime.value) { pendingAnime.value = null } } }
         handleOAuthRedirect(intent)
         handleNotificationTap(intent)
@@ -284,14 +291,25 @@ private fun KanbuRoot(pendingAnime: Int?, onPendingHandled: () -> Unit) {
                 val showBottomBar = tabs.any { it.route == route }
                 // Fixed gap under the hidden status bar; the player stays full-screen.
                 val topGap = if (route?.startsWith("player") == true) 0.dp else 24.dp
-                NavHost(nav, startDestination = "home", modifier = Modifier.padding(padding).padding(top = topGap).then(if (showBottomBar) Modifier else Modifier.navigationBarsPadding())) {
+                Box(Modifier.padding(padding).padding(top = topGap).then(if (showBottomBar) Modifier else Modifier.navigationBarsPadding())) {
+                val offline by LocalContext.current.appContainer().catalog.cache.offline.collectAsState()
+                Column(Modifier.fillMaxSize()) {
+                if (offline && route?.startsWith("player") != true) {
+                    Text(
+                        "Offline · showing saved data",
+                        color = Kanbu.TextDim, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().background(Kanbu.Card).padding(vertical = 3.dp),
+                    )
+                }
+                NavHost(nav, startDestination = "home", modifier = Modifier.fillMaxSize()) {
                     composable("home") { HomeScreen(openAnime, onSettings = { nav.navigate("settings") }, onSearch = { chooser = true }, onSearchList = { nav.navigate("localsearch?search=true") }) }
                     composable("favorites") { FavoritesScreen(openAnime) }
                     composable("discover") {
                         DiscoverScreen(
                             onOpenAnime = openAnime,
                             onSearch = { chooser = true },
-                            onOpenList = { kind, arg -> nav.navigate("list/$kind?arg=${android.net.Uri.encode(arg)}") },
+                            onOpenList = { kind, arg -> nav.navigate(if (kind == "recent") "recent" else "list/$kind?arg=${android.net.Uri.encode(arg)}") },
                             onSettings = { nav.navigate("settings") },
                         )
                     }
@@ -361,6 +379,10 @@ private fun KanbuRoot(pendingAnime: Int?, onPendingHandled: () -> Unit) {
                             onOpenAnime = openAnime,
                         )
                     }
+                    composable("recent") { com.ricky.kanbu.ui.screens.RecentlyAiredScreen(onBack = { nav.popBackStack() }, onOpenAnime = openAnime) }
+                    composable("animerecs/{id}", arguments = listOf(navArgument("id") { type = NavType.IntType })) { entry ->
+                        com.ricky.kanbu.ui.screens.AnimeRecsScreen(entry.arguments?.getInt("id") ?: 0, onBack = { nav.popBackStack() }, onOpenAnime = openAnime)
+                    }
                     composable("anime/{id}", arguments = listOf(navArgument("id") { type = NavType.IntType })) { entry ->
                         DetailScreen(
                             animeId = entry.arguments?.getInt("id") ?: 0,
@@ -369,11 +391,23 @@ private fun KanbuRoot(pendingAnime: Int?, onPendingHandled: () -> Unit) {
                             onSettings = { nav.navigate("settings") },
                             onOpenGenre = { g -> nav.navigate("list/genre?arg=${android.net.Uri.encode(g)}") },
                             onOpenStudio = { st -> nav.navigate("list/studio?arg=${android.net.Uri.encode(st)}") },
+                            onOpenRecs = { id -> nav.navigate("animerecs/$id") },
                             onPlay = { url, title, animeId, ep ->
                                 nav.navigate("player?url=${android.net.Uri.encode(url)}&title=${android.net.Uri.encode(title)}&anime=$animeId&ep=$ep")
                             },
                         )
                     }
+                }
+                }
+                // Floating Home button on inner pages; the main tabs have the bottom bar, and the player stays clear.
+                if (route != null && !showBottomBar && !route.startsWith("player")) {
+                    Box(
+                        Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 16.dp)
+                            .size(48.dp).clip(CircleShape).background(Kanbu.Primary)
+                            .clickable { goTab("home") },
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Icons.Filled.Home, "Home", tint = Color.White, modifier = Modifier.size(26.dp)) }
+                }
                 }
             }
         }

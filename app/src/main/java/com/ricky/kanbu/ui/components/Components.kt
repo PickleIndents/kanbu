@@ -210,6 +210,21 @@ fun KanbuTopBar(
     }
 }
 
+/** Full-width checkbox strip under a toolbar, e.g. "Hide Already Added": the app's style for show/hide filters. */
+@Composable
+fun CheckboxBar(label: String, checked: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth().background(Kanbu.Card).clickable { onChange(!checked) }.padding(start = 4.dp, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        androidx.compose.material3.Checkbox(
+            checked, onChange,
+            colors = androidx.compose.material3.CheckboxDefaults.colors(checkedColor = Kanbu.Accent, checkmarkColor = Kanbu.Background, uncheckedColor = Kanbu.TextDim),
+        )
+        Text(label, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
 @Composable
 fun ToolbarTextAction(text: String, onClick: () -> Unit) {
     Text(
@@ -383,9 +398,23 @@ fun <T> CardGrid(
     key: (T) -> Any,
     modifier: Modifier = Modifier,
     header: (@Composable () -> Unit)? = null,
+    /** Called when the last few cards come into view, to load the next page. */
+    onEndReached: (() -> Unit)? = null,
+    footer: (@Composable () -> Unit)? = null,
     card: @Composable (T) -> Unit,
 ) {
+    val state = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    if (onEndReached != null) {
+        val nearEnd by remember(items.size) {
+            androidx.compose.runtime.derivedStateOf {
+                val last = state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                items.isNotEmpty() && last >= state.layoutInfo.totalItemsCount - 8
+            }
+        }
+        androidx.compose.runtime.LaunchedEffect(nearEnd, items.size) { if (nearEnd) onEndReached() }
+    }
     LazyVerticalGrid(
+        state = state,
         columns = GridCells.Adaptive(minSize = 105.dp),
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 16.dp),
@@ -394,6 +423,7 @@ fun <T> CardGrid(
     ) {
         if (header != null) item(span = { GridItemSpan(maxLineSpan) }) { header() }
         items(items, key = key) { card(it) }
+        if (footer != null) item(span = { GridItemSpan(maxLineSpan) }) { footer() }
     }
 }
 

@@ -19,11 +19,12 @@ import com.ricky.kanbu.data.mal.MalCatalog
 import com.ricky.kanbu.data.sync.BackgroundSync
 import com.ricky.kanbu.data.sync.SyncApi
 import com.ricky.kanbu.data.sync.SyncRepository
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
-class KanbuApp : Application() {
+class KanbuApp : Application(), coil.ImageLoaderFactory {
     lateinit var container: AppContainer
         private set
 
@@ -35,7 +36,17 @@ class KanbuApp : Application() {
         EpisodeAlerts.createChannel(this)
         // Periodic work: new-episode alerts, plus MAL sync when signed in.
         BackgroundSync.schedulePeriodic(this)
+        // Keep saved API answers under 50 MB and drop month-old ones.
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { container.catalog.cache.trim() }
     }
+
+    /** One image loader for the whole app: a 250 MB disk cache, and covers kept even when servers say not to (they never change). */
+    override fun newImageLoader(): coil.ImageLoader = coil.ImageLoader.Builder(this)
+        .memoryCache { coil.memory.MemoryCache.Builder(this).maxSizePercent(0.25).build() }
+        .diskCache { coil.disk.DiskCache.Builder().directory(cacheDir.resolve("image_cache")).maxSizeBytes(250L * 1024 * 1024).build() }
+        .respectCacheHeaders(false)
+        .crossfade(true)
+        .build()
 }
 
 /** Hand-rolled dependency container: one instance of each service for the whole app. */
@@ -58,7 +69,7 @@ class AppContainer(context: Context) {
 
     val settings = AppSettings(context)
     val auth = MalAuth(context, http, json)
-    val catalog = Catalog(AniListApi(http, json), JikanApi(http, json), MalCatalog(http, json, auth.clientId))
+    val catalog = Catalog(AniListApi(http, json), JikanApi(http, json), MalCatalog(http, json, auth.clientId), com.ricky.kanbu.data.ApiCache(context.cacheDir, json))
     val mal = MalApi(http, json, auth)
     private val appContext = context.applicationContext
     private val catchUp: () -> Unit = { if (auth.loggedIn.value) BackgroundSync.scheduleCatchUp(appContext) }
