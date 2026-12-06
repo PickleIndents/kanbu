@@ -128,6 +128,7 @@ import com.ricky.kanbu.data.ExtraSites
 import com.ricky.kanbu.data.ListStatus
 import com.ricky.kanbu.data.jikan.Anime
 import com.ricky.kanbu.data.jikan.CharacterRole
+import com.ricky.kanbu.data.jikan.StreamLink
 import com.ricky.kanbu.data.local.EpisodeNote
 import com.ricky.kanbu.data.local.LibraryEntry
 import com.ricky.kanbu.ui.components.CardBadge
@@ -220,6 +221,15 @@ private fun DetailContent(
     var castDialog by remember { mutableStateOf(false) }
     val bookmarks by app.settings.bookmarks.collectAsState()
     val castUrl = pickedSite?.url
+    // AnimePahe links straight to the show's next episode (or series page) when its search API finds a match.
+    val openSite: (StreamLink) -> Unit = { site ->
+        if (site.name != ExtraSites.ANIMEPAHE) openInAppBrowser(context, site.url, anime.malId)
+        else scope.launch {
+            val total = anime.episodes?.takeIf { it > 0 }
+            val next = ((entry?.watched ?: 0) + 1).let { n -> if (total != null) n.coerceAtMost(total) else n }
+            openInAppBrowser(context, app.animePahe.pageFor(anime, next) ?: site.url, anime.malId)
+        }
+    }
 
     fun open(url: String) = runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
     val malUrl = "https://myanimelist.net/anime/${anime.malId}"
@@ -298,7 +308,7 @@ private fun DetailContent(
                             Button(
                                 onClick = {
                                     if (pickedDebrid != null) { app.episodes.service = pickedDebrid.name; playEpisode = next }
-                                    else pickedSite?.let { openInAppBrowser(context, it.url) }
+                                    else pickedSite?.let(openSite)
                                 },
                                 modifier = Modifier.weight(1f).height(56.dp),
                                 shape = RoundedCornerShape(4.dp),
@@ -605,7 +615,7 @@ private fun DetailContent(
                 siteName = s.name
                 app.settings.preferredService = if (rememberAll) s.name else null
                 dialog = null
-                openInAppBrowser(context, s.url)
+                openSite(s)
             },
             onDismiss = { dialog = null },
         )

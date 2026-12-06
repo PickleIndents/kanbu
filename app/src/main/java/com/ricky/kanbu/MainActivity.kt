@@ -130,6 +130,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
 
     /** Set when a new-episode notification is tapped; the root navigates to that show. */
     private val pendingAnime = mutableStateOf<Int?>(null)
+    /** Set when the in-app browser hands over a page's video; the root opens it in the player. */
+    private val pendingWebStream = mutableStateOf<PendingWebStream?>(null)
 
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
@@ -150,9 +152,14 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                 window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(if (oled) android.graphics.Color.BLACK else 0xFF111A29.toInt()))
             }
         }
-        setContent { KanbuTheme { KanbuRoot(pendingAnime.value) { pendingAnime.value = null } } }
+        setContent {
+            KanbuTheme {
+                KanbuRoot(pendingAnime.value, { pendingAnime.value = null }, pendingWebStream.value) { pendingWebStream.value = null }
+            }
+        }
         handleOAuthRedirect(intent)
         handleNotificationTap(intent)
+        handleWebStream(intent)
 
         // Android 13+ needs runtime permission for notifications; ask once.
         if (Build.VERSION.SDK_INT >= 33 && EpisodeAlerts.isEnabled(this) && !EpisodeAlerts.canNotify(this) && !EpisodeAlerts.permissionAsked(this)) {
@@ -182,6 +189,17 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         super.onNewIntent(intent)
         handleOAuthRedirect(intent)
         handleNotificationTap(intent)
+        handleWebStream(intent)
+    }
+
+    private fun handleWebStream(intent: Intent?) {
+        val id = intent?.getStringExtra(com.ricky.kanbu.ui.browser.WebStreams.EXTRA_ID) ?: return
+        intent.removeExtra(com.ricky.kanbu.ui.browser.WebStreams.EXTRA_ID)
+        pendingWebStream.value = PendingWebStream(
+            id,
+            intent.getIntExtra(com.ricky.kanbu.ui.browser.WebStreams.EXTRA_ANIME, 0),
+            intent.getIntExtra(com.ricky.kanbu.ui.browser.WebStreams.EXTRA_EPISODE, 0),
+        )
     }
 
     private fun handleNotificationTap(intent: Intent?) {
@@ -227,8 +245,15 @@ private val tabs = listOf(
     Tab("stats", "Stats", Icons.Outlined.BarChart, Icons.Outlined.BarChart),
 )
 
+private data class PendingWebStream(val id: String, val animeId: Int, val episode: Int)
+
 @Composable
-private fun KanbuRoot(pendingAnime: Int?, onPendingHandled: () -> Unit) {
+private fun KanbuRoot(
+    pendingAnime: Int?,
+    onPendingHandled: () -> Unit,
+    pendingWebStream: PendingWebStream?,
+    onWebStreamHandled: () -> Unit,
+) {
     val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
     val route = backStack?.destination?.route
@@ -259,6 +284,17 @@ private fun KanbuRoot(pendingAnime: Int?, onPendingHandled: () -> Unit) {
         homeBackAt = System.currentTimeMillis()
         scope.launch { drawer.open() }
         Toast.makeText(rootActivity, "Press back again to exit", Toast.LENGTH_SHORT).show()
+    }
+
+    LaunchedEffect(pendingWebStream) {
+        val p = pendingWebStream ?: return@LaunchedEffect
+        com.ricky.kanbu.ui.browser.WebStreams.get(p.id)?.let { s ->
+            nav.navigate(
+                "player?url=${android.net.Uri.encode(s.url)}&title=${android.net.Uri.encode(s.title)}" +
+                    "&anime=${p.animeId}&ep=${p.episode}&web=${p.id}",
+            )
+        }
+        onWebStreamHandled()
     }
 
     LaunchedEffect(pendingAnime) {
@@ -352,21 +388,31 @@ private fun KanbuRoot(pendingAnime: Int?, onPendingHandled: () -> Unit) {
                         )
                     }
                     composable(
-                        "player?url={url}&title={title}&anime={anime}&ep={ep}",
+                        "player?url={url}&title={title}&anime={anime}&ep={ep}&web={web}",
                         arguments = listOf(
                             navArgument("url") { defaultValue = "" },
                             navArgument("title") { defaultValue = "" },
                             navArgument("anime") { type = NavType.IntType; defaultValue = 0 },
                             navArgument("ep") { type = NavType.IntType; defaultValue = 0 },
+                            navArgument("web") { defaultValue = "" },
                         ),
                     ) { entry ->
                         val args = entry.arguments
+                        val webId = args?.getString("web").orEmpty()
+                        val context = LocalContext.current
                         PlayerScreen(
                             url = args?.getString("url").orEmpty(),
                             title = args?.getString("title").orEmpty(),
                             animeId = args?.getInt("anime") ?: 0,
                             episode = args?.getInt("ep") ?: 0,
-                            onBack = { nav.popBackStack() },
+                            webStream = webId,
+                            onBack = {
+                                nav.popBackStack()
+                                // A video from a website: go back to its page, ready for the next episode.
+                                com.ricky.kanbu.ui.browser.WebStreams.get(webId)?.let { s ->
+                                    com.ricky.kanbu.ui.components.openInAppBrowser(context, s.pageUrl, args?.getInt("anime") ?: 0)
+                                }
+                            },
                         )
                     }
                     composable(

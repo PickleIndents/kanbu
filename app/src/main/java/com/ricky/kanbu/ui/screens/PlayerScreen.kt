@@ -12,6 +12,7 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.annotation.OptIn
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
@@ -86,7 +87,10 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.mediarouter.app.MediaRouteButton
@@ -97,11 +101,13 @@ import com.ricky.kanbu.appContainer
 import com.ricky.kanbu.data.search.AudioChoice
 import com.ricky.kanbu.data.search.SkipTimes
 import com.ricky.kanbu.data.subs.SubtitleResult
+import com.ricky.kanbu.ui.browser.WebStreams
 import com.ricky.kanbu.ui.components.OutlineChip
 import com.ricky.kanbu.ui.player.DragTarget
 import com.ricky.kanbu.ui.player.PipState
 import com.ricky.kanbu.ui.player.PlayerGestureFrame
 import com.ricky.kanbu.ui.player.PlayerGestureListener
+import com.ricky.kanbu.ui.player.SeekBarMarks
 import com.ricky.kanbu.ui.player.SubBackground
 import com.ricky.kanbu.ui.player.SubColor
 import com.ricky.kanbu.ui.player.SubPosition
@@ -126,11 +132,35 @@ private enum class Fit(val label: String, val mode: Int) {
     STRETCH("Stretch", AspectRatioFrameLayout.RESIZE_MODE_FILL),
 }
 
-/** MAL progress moves to [episode] at 85% only when [animeId] and [episode] are set. */
+/**
+ * MAL progress moves to [episode] at 85% only when [animeId] and [episode] are set.
+ * [webStream]: id of a video caught by the in-app browser, played with the headers its site's server checks.
+ */
 @OptIn(UnstableApi::class)
 @Composable
-fun PlayerScreen(url: String, title: String, animeId: Int = 0, episode: Int = 0, onBack: () -> Unit) {
+fun PlayerScreen(url: String, title: String, animeId: Int = 0, episode: Int = 0, webStream: String = "", onBack: () -> Unit) {
     val context = LocalContext.current
+    val web = remember { WebStreams.get(webStream) }
+    if (web != null) BackHandler { onBack() }
+    val webSubs = remember {
+        web?.subtitles.orEmpty().mapIndexed { i, s ->
+            val path = Uri.parse(s.url).path.orEmpty().lowercase()
+            val mime = when {
+                path.endsWith(".ass") -> MimeTypes.TEXT_SSA
+                path.endsWith(".srt") -> MimeTypes.APPLICATION_SUBRIP
+                else -> MimeTypes.TEXT_VTT
+            }
+            MediaItem.SubtitleConfiguration.Builder(Uri.parse(s.url)).setMimeType(mime).setLabel(s.label)
+                .setSelectionFlags(if (i == 0) C.SELECTION_FLAG_DEFAULT else 0).build()
+        }
+    }
+
+    fun mediaItem(extraSubs: List<MediaItem.SubtitleConfiguration> = emptyList()): MediaItem =
+        MediaItem.Builder().setUri(url).apply {
+            if (web?.hls == true) setMimeType(MimeTypes.APPLICATION_M3U8)
+            setSubtitleConfigurations(webSubs + extraSubs)
+        }.build()
+
     val activity = context as? Activity
     val app = remember { context.appContainer() }
     val scope = rememberCoroutineScope()
@@ -154,12 +184,23 @@ fun PlayerScreen(url: String, title: String, animeId: Int = 0, episode: Int = 0,
     var hudTick by remember { mutableIntStateOf(0) }
     var casting by remember { mutableStateOf(false) }
     var skipTimes by remember { mutableStateOf<SkipTimes?>(null) }
+    var seekMarks by remember { mutableStateOf<SeekBarMarks?>(null) }
+    LaunchedEffect(seekMarks, skipTimes) { seekMarks?.times = skipTimes }
     LaunchedEffect(animeId, episode) {
         if (animeId > 0 && episode > 0) skipTimes = app.aniSkip.times(animeId, episode)
     }
 
     val player = remember {
-        ExoPlayer.Builder(context).build().apply {
+        ExoPlayer.Builder(context).apply {
+            // Site streams: send the Referer/Origin/cookies the site's player sent, or the video server refuses.
+            web?.let { w ->
+                val http = DefaultHttpDataSource.Factory()
+                    .setUserAgent(w.headers["User-Agent"])
+                    .setDefaultRequestProperties(w.headers - "User-Agent")
+                    .setAllowCrossProtocolRedirects(true)
+                setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http)))
+            }
+        }.build().apply {
             val dub = tracksForEpisode && app.episodes.audio == AudioChoice.DUB
             trackSelectionParameters = trackSelectionParameters.buildUpon().apply {
                 if (dub) {
@@ -170,7 +211,7 @@ fun PlayerScreen(url: String, title: String, animeId: Int = 0, episode: Int = 0,
                     setSelectUndeterminedTextLanguage(true)
                 }
             }.build()
-            setMediaItem(MediaItem.fromUri(url))
+            setMediaItem(mediaItem())
             val saved = prefs.getLong(resumeKey, 0L)
             if (saved > 10_000L) seekTo(saved)
             prepare()
@@ -195,6 +236,8 @@ fun PlayerScreen(url: String, title: String, animeId: Int = 0, episode: Int = 0,
     fun openExternally() {
         player.pause()
         val intent = Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(url), "video/*").putExtra("title", title)
+        // MX Player and others read these; site streams need them to play at all.
+        web?.headers?.let { h -> intent.putExtra("headers", h.flatMap { listOf(it.key, it.value) }.toTypedArray()) }
         try {
             context.startActivity(Intent.createChooser(intent, "Open with"))
         } catch (e: ActivityNotFoundException) {
@@ -223,7 +266,7 @@ fun PlayerScreen(url: String, title: String, animeId: Int = 0, episode: Int = 0,
         val sub = MediaItem.SubtitleConfiguration.Builder(Uri.parse(link))
             .setMimeType(mime).setLanguage(result.language).setLabel("OpenSubtitles").setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build()
         val pos = player.currentPosition
-        player.setMediaItem(MediaItem.Builder().setUri(url).setSubtitleConfigurations(listOf(sub)).build(), pos)
+        player.setMediaItem(mediaItem(listOf(sub)), pos)
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setPreferredTextLanguage(result.language).build()
         player.prepare()
         Toast.makeText(context, "Subtitles loaded", Toast.LENGTH_SHORT).show()
@@ -319,6 +362,11 @@ fun PlayerScreen(url: String, title: String, animeId: Int = 0, episode: Int = 0,
     DisposableEffect(castPlayer) {
         castPlayer?.setSessionAvailabilityListener(object : SessionAvailabilityListener {
             override fun onCastSessionAvailable() {
+                if (web != null) {
+                    // The TV fetches the video itself and can't send the site's Referer, so the server would refuse it.
+                    Toast.makeText(context, "Videos from websites can't be cast", Toast.LENGTH_LONG).show()
+                    return
+                }
                 val pos = player.currentPosition
                 player.pause()
                 val item = MediaItem.Builder().setUri(url).setMimeType(guessVideoMime(url))
@@ -387,6 +435,7 @@ fun PlayerScreen(url: String, title: String, animeId: Int = 0, episode: Int = 0,
                     subtitleView?.let { subStyle.applyTo(it) }
                 }
                 playerView = view
+                seekMarks = SeekBarMarks.attach(view, player)
                 PlayerGestureFrame(ctx, gestures).apply {
                     layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                     addView(view)
