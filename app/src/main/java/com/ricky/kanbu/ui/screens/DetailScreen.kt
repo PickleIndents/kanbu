@@ -168,7 +168,7 @@ fun DetailScreen(
         is Load.Ok -> DetailContent(load.value, onBack, onOpenAnime, onSettings, onOpenGenre, onOpenStudio, onPlay, onOpenRecs)
         else -> Column(Modifier.fillMaxSize()) {
             com.ricky.kanbu.ui.components.KanbuTopBar("", onBack = onBack)
-            LoadContent(state) {}
+            LoadContent(state, Modifier.fillMaxSize(), fullScreen = true) {}
         }
     }
 }

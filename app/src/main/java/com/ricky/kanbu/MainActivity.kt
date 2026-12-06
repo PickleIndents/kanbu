@@ -6,6 +6,7 @@ import android.Manifest
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -136,6 +137,14 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // The launch screen's K finishes drawing, then fades and grows away into the app.
+        installSplashScreen().setOnExitAnimationListener { splash ->
+            // A fast start would cut the K off mid-stroke: wait out the rest of its animation (0 on older Android).
+            val left = (splash.iconAnimationStartMillis + splash.iconAnimationDurationMillis - System.currentTimeMillis())
+                .coerceIn(0L, 900L)
+            splash.view.animate().setStartDelay(left).alpha(0f).scaleX(1.08f).scaleY(1.08f).setDuration(220L)
+                .withEndAction { splash.remove() }.start()
+        }
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -506,7 +515,7 @@ private fun KanbuDrawer(onNavigate: (String) -> Unit, onOpenAnime: (Int) -> Unit
     ModalDrawerSheet(Modifier.width(314.dp), drawerContainerColor = Kanbu.Background, drawerShape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 20.dp, top = 28.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(Kanbu.Card), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(Color.White), contentAlignment = Alignment.Center) {
                     Image(painterResource(R.drawable.ic_launcher_foreground), "Kanbu", modifier = Modifier.size(72.dp))
                 }
                 Spacer(Modifier.width(14.dp))

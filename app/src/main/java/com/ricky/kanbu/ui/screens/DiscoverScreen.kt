@@ -359,7 +359,7 @@ fun AnimeListScreen(kind: String, arg: String, onBack: () -> Unit, onOpenAnime: 
     Column(Modifier.fillMaxSize()) {
         KanbuTopBar(kindTitle(kind, arg), onBack = onBack)
         Box(Modifier.fillMaxSize()) {
-            LoadContent(state) { first ->
+            LoadContent(state, fullScreen = true) { first ->
                 if (kind != "studio") PagedAnimeGrid(first, kind, arg, library.associateBy { it.animeId }, onOpenAnime)
                 else AnimeGrid(first, library.associateBy { it.animeId }, onOpenAnime)
             }
@@ -422,14 +422,14 @@ fun AnimeRecsScreen(animeId: Int, onBack: () -> Unit, onOpenAnime: (Int) -> Unit
         when {
             shown.isEmpty() && failed -> ErrorBox("Couldn't load recommendations", onRetry = { loadMore() })
             shown.isEmpty() && ended -> EmptyState("No recommendations", "Nothing to suggest for this show yet, apart from shows you've completed or are watching.")
-            shown.isEmpty() -> LoadingBox()
+            shown.isEmpty() -> com.ricky.kanbu.ui.components.ScreenLoader()
             else -> CardGrid(
                 shown, key = { it.entry.malId },
                 onEndReached = { if (!failed) loadMore() },
                 footer = {
                     Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
                         when {
-                            loading -> androidx.compose.material3.CircularProgressIndicator(color = Kanbu.Accent, modifier = Modifier.size(28.dp))
+                            loading -> com.ricky.kanbu.ui.components.KanbuLoader(28.dp)
                             failed -> androidx.compose.material3.TextButton(onClick = { loadMore() }) { Text("Couldn't load more. Tap to retry", color = Kanbu.Accent) }
                             else -> {}
                         }
@@ -487,7 +487,7 @@ fun RecentlyAiredScreen(onBack: () -> Unit, onOpenAnime: (Int) -> Unit) {
         when {
             all.isEmpty() && failed -> ErrorBox("Couldn't load recent episodes", onRetry = { loadMore() })
             all.isEmpty() && ended -> EmptyState("Nothing new", "No episodes aired in the last two weeks.")
-            all.isEmpty() -> LoadingBox()
+            all.isEmpty() -> com.ricky.kanbu.ui.components.ScreenLoader()
             else -> CardGrid(
                 all, key = { it.anime.malId },
                 onEndReached = { if (!failed) loadMore() },
@@ -510,7 +510,7 @@ fun RecentlyAiredScreen(onBack: () -> Unit, onOpenAnime: (Int) -> Unit) {
 private fun PagingFooter(loading: Boolean, failed: Boolean, onRetry: () -> Unit) {
     Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
         when {
-            loading -> androidx.compose.material3.CircularProgressIndicator(color = Kanbu.Accent, modifier = Modifier.size(28.dp))
+            loading -> com.ricky.kanbu.ui.components.KanbuLoader(28.dp)
             failed -> androidx.compose.material3.TextButton(onClick = onRetry) { Text("Couldn't load more. Tap to retry", color = Kanbu.Accent) }
             else -> {}
         }
@@ -555,7 +555,7 @@ private fun PagedAnimeGrid(first: List<Anime>, kind: String, arg: String, librar
         footer = {
             Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
                 when {
-                    loading -> androidx.compose.material3.CircularProgressIndicator(color = Kanbu.Accent, modifier = Modifier.size(28.dp))
+                    loading -> com.ricky.kanbu.ui.components.KanbuLoader(28.dp)
                     failed -> androidx.compose.material3.TextButton(onClick = { loadMore() }) { Text("Couldn't load more. Tap to retry", color = Kanbu.Accent) }
                     else -> {}
                 }

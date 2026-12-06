@@ -5,7 +5,10 @@
     android:viewportWidth="24"
     android:viewportHeight="24">
     <!-- White "K" for the status bar -->
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M6,3h3.2v18H6z M9.2,11.2L15.6,3h3.9l-7.4,9.6z M11,11.6L19.6,21h-3.9L8.7,13.4z" />
+    <group android:scaleX="0.0378" android:scaleY="0.0378" android:translateX="1.4" android:translateY="-26.52">
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="140" android:strokeLineCap="round" android:pathData="M234,971L394,1187" />
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="140" android:strokeLineCap="round" android:pathData="M168,1144L394,851" />
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="140" android:strokeLineCap="round" android:pathData="M168,851L168,1187" />
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="140" android:strokeLineCap="round" android:pathData="M168,1135L168,1187" />
+    </group>
 </vector>

@@ -91,10 +91,11 @@ fun <T> rememberLoad(vararg keys: Any?, block: suspend () -> T): LoadState<T> {
     return LoadState(state) { attempt++ }
 }
 
+/** [fullScreen]: a whole screen's first load, shown as the logo loader in the middle of the page. */
 @Composable
-fun <T> LoadContent(state: LoadState<T>, modifier: Modifier = Modifier, content: @Composable (T) -> Unit) {
+fun <T> LoadContent(state: LoadState<T>, modifier: Modifier = Modifier, fullScreen: Boolean = false, content: @Composable (T) -> Unit) {
     when (val load = state.load) {
-        Load.Loading -> LoadingBox(modifier)
+        Load.Loading -> if (fullScreen) ScreenLoader(modifier) else LoadingBox(modifier)
         is Load.Err -> ErrorBox(load.message, state.retry, modifier)
         is Load.Ok -> content(load.value)
     }
@@ -103,7 +104,7 @@ fun <T> LoadContent(state: LoadState<T>, modifier: Modifier = Modifier, content:
 @Composable
 fun LoadingBox(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator(color = Kanbu.Accent)
+        KanbuLoader()
     }
 }
 

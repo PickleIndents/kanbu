@@ -152,7 +152,7 @@ fun PlayEpisodeDialog(
                 }
             }
 
-            Box(Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 520.dp)) {
+            com.ricky.kanbu.ui.components.LoadingOverlay(busy != null, Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 520.dp), label = busy) {
                 when {
                     service == null -> Message("Connect a debrid service in Settings to play episodes.", "Open Settings", onSettings)
                     !app.episodes.isConfigured -> Message("Sign in to MyAnimeList to play episodes.", "Open Settings", onSettings)
@@ -160,17 +160,6 @@ fun PlayEpisodeDialog(
                     else -> {
                         val results = rememberLoad(malId, episode, audio, service) { app.episodes.search(malId, episode, audio, service) }
                         LoadContent(results) { r -> SourceList(r, episode, audio, quality, { setQuality(QualityChoice.ALL) }, service, cachedOnly, { setCachedOnly(false) }, ::play) }
-                    }
-                }
-                busy?.let { text ->
-                    Column(
-                        Modifier.matchParentSize().background(Color(0xCC0B1622)),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        CircularProgressIndicator(color = Kanbu.Accent)
-                        Spacer(Modifier.height(12.dp))
-                        Text(text, color = Color.White, fontSize = 15.sp)
                     }
                 }
             }

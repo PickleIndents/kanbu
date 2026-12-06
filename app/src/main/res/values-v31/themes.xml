@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+: the K draws itself on the launch screen (older versions show it still). -->
+    <style name="Theme.Kanbu.Starting" parent="Theme.SplashScreen.IconBackground">
+        <item name="windowSplashScreenBackground">@color/kanbu_background</item>
+        <item name="windowSplashScreenIconBackgroundColor">@color/kanbu_icon_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_animated</item>
+        <item name="windowSplashScreenAnimationDuration">900</item>
+        <item name="postSplashScreenTheme">@style/Theme.Kanbu</item>
+    </style>
+</resources>

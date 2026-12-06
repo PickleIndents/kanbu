@@ -4,14 +4,11 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- "K" monogram -->
-    <path
-        android:fillColor="#FF42A5F5"
-        android:pathData="M38,32h10v44h-10z" />
-    <path
-        android:fillColor="#FF42A5F5"
-        android:pathData="M48,52L64,32h12L56,56z" />
-    <path
-        android:fillColor="#FFE64263"
-        android:pathData="M52,52L76,76h-12L46,60z" />
+    <!-- Kanbu "K" from the Canva logo; strokes in the artwork's own coordinates, scaled into the icon's safe zone -->
+    <group android:scaleX="0.105" android:scaleY="0.105" android:translateX="24.55" android:translateY="-53.0">
+        <path android:strokeColor="#FF7200CF" android:strokeWidth="140" android:strokeLineCap="round" android:pathData="M234,971L394,1187" />
+        <path android:strokeColor="#FF7200CF" android:strokeWidth="140" android:strokeLineCap="round" android:pathData="M168,1144L394,851" />
+        <path android:strokeColor="#FF7200CF" android:strokeWidth="140" android:strokeLineCap="round" android:pathData="M168,851L168,1187" />
+        <path android:strokeColor="#FF5A00A4" android:strokeWidth="140" android:strokeLineCap="round" android:pathData="M168,1135L168,1187" />
+    </group>
 </vector>

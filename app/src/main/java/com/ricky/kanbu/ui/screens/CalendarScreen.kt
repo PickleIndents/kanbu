@@ -93,7 +93,7 @@ fun CalendarScreen(onOpenAnime: (Int) -> Unit) {
             }
         }
         Box(Modifier.fillMaxSize()) {
-            LoadContent(state) { list ->
+            LoadContent(state, fullScreen = true) { list ->
                 if (list.isEmpty()) {
                     EmptyState("", if (tab == 1) "Nothing to find here, come back later\n¯\\_(ツ)_/¯" else "No episodes found for this day.")
                 } else {

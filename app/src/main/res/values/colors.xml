@@ -5,4 +5,6 @@
     <color name="kanbu_card">#FF172233</color>
     <color name="kanbu_accent">#FF42A5F5</color>
     <color name="kanbu_reddish">#FFE64263</color>
+    <!-- App icon: the logo's white ground -->
+    <color name="kanbu_icon_background">#FFFFFFFF</color>
 </resources>

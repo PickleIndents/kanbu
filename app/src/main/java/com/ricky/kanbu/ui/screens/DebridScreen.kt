@@ -127,8 +127,8 @@ fun DebridScreen(onBack: () -> Unit, onSettings: () -> Unit, onPlay: (url: Strin
             }
         }
         val state = rememberLoad(service, reload) { app.debrid.client(service).items() }
-        Box(Modifier.fillMaxSize()) {
-            LoadContent(state, Modifier.fillMaxSize()) { items ->
+        com.ricky.kanbu.ui.components.LoadingOverlay(resolving, Modifier.fillMaxSize(), label = "Getting the link…") {
+            LoadContent(state, Modifier.fillMaxSize(), fullScreen = true) { items ->
                 if (items.isEmpty()) {
                     EmptyState("Nothing in ${service.label} yet", "Tap + to add a magnet or a hoster link.", action = "Add link", onAction = { adding = true })
                 } else {
@@ -139,7 +139,6 @@ fun DebridScreen(onBack: () -> Unit, onSettings: () -> Unit, onPlay: (url: Strin
                     }
                 }
             }
-            if (resolving) Box(Modifier.fillMaxSize().background(Color(0x88000000)), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Kanbu.Accent) }
         }
     }
 
@@ -410,7 +409,7 @@ private fun CodeSignInDialog(service: DebridService, onDone: () -> Unit) {
                 val c = code
                 when {
                     error != null -> Text(error!!, color = Kanbu.Reddish)
-                    c == null -> CircularProgressIndicator(color = Kanbu.Accent)
+                    c == null -> com.ricky.kanbu.ui.components.KanbuLoader()
                     else -> {
                         Text("Open the page below, sign in, and enter this code:", color = Kanbu.Text, textAlign = TextAlign.Center)
                         Spacer(Modifier.height(12.dp))
