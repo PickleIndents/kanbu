@@ -178,9 +178,29 @@ fun ProfileScreen(onBack: () -> Unit = {}) {
                     "Look inspired by AnYme; notes and favourites inspired by its Kanon server.",
                 color = Kanbu.TextDim, fontSize = 13.sp,
             )
+            CheckForUpdatesButton()
         }
         Spacer(Modifier.height(16.dp))
     }
+}
+
+@Composable
+private fun CheckForUpdatesButton() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val updater = androidx.compose.runtime.remember { context.appContainer().updater }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var checking by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var found by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<com.ricky.kanbu.data.update.AppUpdate?>(null) }
+    TextButton(enabled = !checking, onClick = {
+        checking = true
+        scope.launch {
+            val update = updater.check(force = true)
+            checking = false
+            if (update != null) found = update
+            else android.widget.Toast.makeText(context, "Kanbu is up to date", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }) { Text(if (checking) "Checking…" else "Check for updates", color = Kanbu.Accent) }
+    found?.let { com.ricky.kanbu.ui.components.UpdateDialog(it, onClose = { found = null }) }
 }
 
 /** Notes and favourites sync through the kanbu-sync server. */

@@ -124,6 +124,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.ricky.kanbu.appContainer
+import com.ricky.kanbu.data.ExtraSites
 import com.ricky.kanbu.data.ListStatus
 import com.ricky.kanbu.data.jikan.Anime
 import com.ricky.kanbu.data.jikan.CharacterRole
@@ -209,11 +210,13 @@ private fun DetailContent(
     // "debrid:TORBOX"-style values mean the Watch button plays through that debrid service.
     var siteName by rememberSaveable(anime.malId) { mutableStateOf(app.settings.preferredService) }
     // Debrid is the default when connected; a streaming site wins only when you picked or remembered one.
-    val chosenSite = siteName?.takeIf { n -> !n.startsWith(DEBRID_CHOICE_PREFIX) && anime.streaming.any { it.name == n } }
+    val extraSites = remember(anime.malId) { ExtraSites.forTitle(anime.title) }
+    val allSites = anime.streaming + extraSites
+    val chosenSite = siteName?.takeIf { n -> !n.startsWith(DEBRID_CHOICE_PREFIX) && allSites.any { it.name == n } }
     val pickedDebrid = siteName?.takeIf { it.startsWith(DEBRID_CHOICE_PREFIX) }?.removePrefix(DEBRID_CHOICE_PREFIX)
         ?.let { n -> debridServices.firstOrNull { it.name == n } }
         ?: if (chosenSite == null) debridServices.firstOrNull { it.name == app.episodes.service } ?: debridServices.firstOrNull() else null
-    val pickedSite = if (pickedDebrid != null) null else anime.streaming.firstOrNull { it.name == siteName } ?: anime.streaming.firstOrNull()
+    val pickedSite = if (pickedDebrid != null) null else allSites.firstOrNull { it.name == siteName } ?: allSites.firstOrNull()
     var castDialog by remember { mutableStateOf(false) }
     val bookmarks by app.settings.bookmarks.collectAsState()
     val castUrl = pickedSite?.url
@@ -288,7 +291,7 @@ private fun DetailContent(
                     val next = ((entry?.watched ?: 0) + 1).let { n -> if (total != null) n.coerceAtMost(total) else n }
                     SectionCard(
                         "Watch", horizontalMargin = 7.dp,
-                        link = if (anime.streaming.size + debridServices.size > 1) "Pick a different site" else null,
+                        link = if (allSites.size + debridServices.size > 1) "Pick a different site" else null,
                         onLink = { dialog = DialogKind.SITES },
                     ) {
                         Row(Modifier.padding(horizontal = 7.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -586,6 +589,8 @@ private fun DetailContent(
         )
         DialogKind.SITES -> ServicePickerDialog(
             services = anime.streaming,
+            extra = extraSites,
+            current = siteName,
             preferred = app.settings.preferredService,
             debrid = debridServices,
             pickedDebrid = pickedDebrid,

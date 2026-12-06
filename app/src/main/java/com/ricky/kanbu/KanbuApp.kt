@@ -82,6 +82,7 @@ class AppContainer(context: Context) {
     val episodes = com.ricky.kanbu.data.search.EpisodeSearch(context, http, json, debrid, auth)
     val aniSkip = com.ricky.kanbu.data.search.AniSkip(http, json)
     val openSubtitles = com.ricky.kanbu.data.subs.OpenSubtitles(context, http, json)
+    val updater = com.ricky.kanbu.data.update.AppUpdater(context, http, json)
 }
 
 fun Context.appContainer(): AppContainer = (applicationContext as KanbuApp).container

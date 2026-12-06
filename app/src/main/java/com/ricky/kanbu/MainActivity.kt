@@ -238,6 +238,7 @@ private fun KanbuRoot(pendingAnime: Int?, onPendingHandled: () -> Unit) {
     val openAnime: (Int) -> Unit = { id -> nav.navigate("anime/$id") }
     var chooser by remember { mutableStateOf(false) }
     if (chooser) SearchChooserDialog(onPick = { mode -> chooser = false; nav.navigate(mode.route) }, onDismiss = { chooser = false })
+    com.ricky.kanbu.ui.components.UpdateNotice()
 
     val goTab: (String) -> Unit = { r ->
         nav.navigate(r) {

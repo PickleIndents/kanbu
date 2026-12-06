@@ -60,9 +60,21 @@ fun ServicePickerDialog(
     pickedDebrid: DebridService? = null,
     onPickDebrid: (DebridService, rememberForAll: Boolean) -> Unit = { _, _ -> },
     onConnectDebrid: () -> Unit = {},
+    extra: List<StreamLink> = emptyList(),
+    current: String? = null,
 ) {
     var rememberAll by remember { mutableStateOf(preferred != null) }
-    var tab by remember { mutableStateOf(if (pickedDebrid != null || services.isEmpty()) 1 else 0) }
+    var tab by remember {
+        mutableStateOf(
+            when {
+                extra.any { it.name == current } -> 2
+                pickedDebrid != null -> 1
+                services.isNotEmpty() -> 0
+                debrid.isNotEmpty() || extra.isEmpty() -> 1
+                else -> 2
+            }
+        )
+    }
     var language by remember { mutableStateOf<String?>(null) }
     val languages = services.mapNotNull { it.language?.takeIf { l -> l.isNotBlank() } }.distinct().sorted()
     val shown = services.filter { language == null || it.language == language }
@@ -85,7 +97,19 @@ fun ServicePickerDialog(
                 Checkbox(rememberAll, { rememberAll = it }, colors = CheckboxDefaults.colors(checkedColor = Kanbu.Accent, checkmarkColor = Kanbu.Background, uncheckedColor = Kanbu.TextDim))
                 Text("Remember For All Anime", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             }
-            KanbuTabs(listOf("Sites", "Debrid"), tab, { tab = it }, Modifier.fillMaxWidth())
+            KanbuTabs(if (extra.isEmpty()) listOf("Sites", "Debrid") else listOf("Sites", "Debrid", "More"), tab, { tab = it }, Modifier.fillMaxWidth())
+            if (tab == 2) {
+                LazyColumn(
+                    Modifier.fillMaxWidth().weight(1f, fill = false),
+                    contentPadding = PaddingValues(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    items(extra, key = { it.name }) { s ->
+                        ServiceCard(s, recommended = s.name == current, badge = "Selected") { onPick(s, rememberAll) }
+                    }
+                }
+                return@Column
+            }
             if (tab == 1) {
                 DebridTab(debrid, pickedDebrid, onPick = { onPickDebrid(it, rememberAll) }, onConnect = onConnectDebrid)
                 return@Column
@@ -157,7 +181,7 @@ private fun DebridTab(services: List<DebridService>, picked: DebridService?, onP
 }
 
 @Composable
-private fun ServiceCard(service: StreamLink, recommended: Boolean, onClick: () -> Unit) {
+private fun ServiceCard(service: StreamLink, recommended: Boolean, badge: String = "Recommended", onClick: () -> Unit) {
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(Kanbu.Card).clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 14.dp),
@@ -188,7 +212,7 @@ private fun ServiceCard(service: StreamLink, recommended: Boolean, onClick: () -
         if (recommended) {
             Spacer(Modifier.height(12.dp))
             Text(
-                "Recommended", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                badge, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Kanbu.Accent).padding(horizontal = 16.dp, vertical = 7.dp),
             )
         }
