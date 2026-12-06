@@ -71,25 +71,53 @@ import com.ricky.kanbu.ui.theme.Kanbu
  * Global is everyone's list updates on AniList, live.
  */
 @Composable
-fun ActivityScreen(onBack: () -> Unit, onOpenAnime: (Int) -> Unit) {
+fun ActivityScreen(onBack: () -> Unit, onOpenAnime: (Int) -> Unit, onSettings: () -> Unit = {}) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var refresh by remember { mutableIntStateOf(0) }
+    val app = LocalContext.current.let { remember { it.appContainer() } }
+    val connected by app.aniListAuth.loggedIn.collectAsState()
     Column(Modifier.fillMaxSize()) {
         KanbuTopBar("Activity", onBack = onBack) {
-            if (tab == 1) IconButton(onClick = { refresh++ }) { Icon(Icons.Filled.Refresh, "Refresh", tint = Color.White) }
+            if (tab == 2 || (tab == 1 && connected)) IconButton(onClick = { refresh++ }) { Icon(Icons.Filled.Refresh, "Refresh", tint = Color.White) }
         }
-        // Yours comes first and opens by default; Global is a tap away.
-        KanbuTabs(listOf("Yours", "Global"), tab, { tab = it })
+        // Yours comes first and opens by default.
+        KanbuTabs(listOf("Yours", "Following", "Global"), tab, { tab = it })
         when (tab) {
             0 -> YourFeed(onOpenAnime)
+            1 -> FollowingFeed(refresh, onOpenAnime, onSettings)
             else -> GlobalFeed(refresh, onOpenAnime)
         }
+    }
+}
+
+/** The people you follow on AniList; needs AniList connected in Settings. */
+@Composable
+private fun FollowingFeed(refresh: Int, onOpenAnime: (Int) -> Unit, onSettings: () -> Unit) {
+    val app = LocalContext.current.let { remember { it.appContainer() } }
+    val connected by app.aniListAuth.loggedIn.collectAsState()
+    val token = app.aniListAuth.token
+    if (!connected || token == null) {
+        EmptyState(
+            "See who you follow",
+            "Connect AniList in Settings to see what the people you follow on AniList are watching.",
+            action = "Open Settings", onAction = onSettings,
+        )
+        return
+    }
+    PagedFeed(refresh, onOpenAnime, empty = "No activity yet. Follow people on AniList and their updates show up here.") { page ->
+        app.catalog.anilist.followingActivity(token, page)
     }
 }
 
 @Composable
 private fun GlobalFeed(refresh: Int, onOpenAnime: (Int) -> Unit) {
     val app = LocalContext.current.let { remember { it.appContainer() } }
+    PagedFeed(refresh, onOpenAnime, empty = "Nothing to show right now.") { page -> app.catalog.globalActivity(page) }
+}
+
+/** A feed loaded a page at a time as you scroll; [refresh] starts it over. */
+@Composable
+private fun PagedFeed(refresh: Int, onOpenAnime: (Int) -> Unit, empty: String, load: suspend (page: Int) -> List<ActivityItem>) {
     val items = remember(refresh) { mutableStateListOf<ActivityItem>() }
     var page by remember(refresh) { mutableIntStateOf(1) }
     var loading by remember(refresh) { mutableStateOf(true) }
@@ -102,7 +130,7 @@ private fun GlobalFeed(refresh: Int, onOpenAnime: (Int) -> Unit) {
     LaunchedEffect(refresh, page, retry) {
         loading = true
         error = null
-        runCatching { app.catalog.globalActivity(page) }
+        runCatching { load(page) }
             .onSuccess { new -> items.addAll(new.filter { n -> items.none { it.id == n.id } }) }
             .onFailure { error = it.message ?: "Couldn't load activity" }
         loading = false
@@ -115,6 +143,7 @@ private fun GlobalFeed(refresh: Int, onOpenAnime: (Int) -> Unit) {
     when {
         items.isEmpty() && loading -> ScreenLoader()
         items.isEmpty() && error != null -> ErrorBox(error!!, { retry++ }, Modifier.fillMaxSize())
+        items.isEmpty() -> EmptyState("Nothing here", empty)
         else -> LazyColumn(
             state = listState,
             contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 80.dp),

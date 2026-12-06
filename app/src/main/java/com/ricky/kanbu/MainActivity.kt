@@ -493,7 +493,7 @@ private fun KanbuRoot(
                             onOpenAnime = openAnime,
                         )
                     }
-                    composable("activity") { com.ricky.kanbu.ui.screens.ActivityScreen(onBack = { nav.popBackStack() }, onOpenAnime = openAnime) }
+                    composable("activity") { com.ricky.kanbu.ui.screens.ActivityScreen(onBack = { nav.popBackStack() }, onOpenAnime = openAnime, onSettings = { nav.navigate("settings") }) }
                     composable("blog") { com.ricky.kanbu.ui.screens.BlogScreen(onBack = { nav.popBackStack() }) }
                     composable("anime/{id}", arguments = listOf(navArgument("id") { type = NavType.IntType })) { entry ->
                         DetailScreen(

@@ -462,13 +462,20 @@ class AniListApi(private val http: OkHttpClient, private val json: Json) {
     }
 
     /** AniList's global feed of anime list updates, newest first, without 18+ shows unless they're turned on. */
-    suspend fun globalActivity(pageNo: Int = 1): List<ActivityItem> {
+    suspend fun globalActivity(pageNo: Int = 1): List<ActivityItem> = activityFeed(pageNo, following = null)
+
+    /** List updates from the people the signed-in user follows on AniList (and their own), newest first. */
+    suspend fun followingActivity(token: String, pageNo: Int = 1): List<ActivityItem> = activityFeed(pageNo, following = token)
+
+    /** [following]: a sign-in token for the Following feed; null for everyone. */
+    private suspend fun activityFeed(pageNo: Int, following: String?): List<ActivityItem> {
+        val filter = if (following != null) "isFollowing: true, " else ""
         val query = """
-            query { Page(page: $pageNo, perPage: 30) { activities(type: ANIME_LIST, sort: ID_DESC) { ... on ListActivity {
+            query { Page(page: $pageNo, perPage: 30) { activities(${filter}type: ANIME_LIST, sort: ID_DESC) { ... on ListActivity {
               id status progress createdAt likeCount replyCount user { name avatar { medium } }
               media { idMal isAdult title { romaji english } coverImage { medium } } } } } }
         """.trimIndent() + "\n# ${System.currentTimeMillis() / 20_000}" // a fresh feed every 20 s, past the answer cache
-        return post<AlActivityData>(query).page.activities.filterNotNull().mapNotNull { a ->
+        return post<AlActivityData>(query, token = following).page.activities.filterNotNull().mapNotNull { a ->
             val m = a.media ?: return@mapNotNull null
             if (!ContentFilter.allows(m.isAdult)) return@mapNotNull null
             ActivityItem(
