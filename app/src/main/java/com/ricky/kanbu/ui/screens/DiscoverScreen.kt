@@ -107,6 +107,9 @@ val CATEGORIES = listOf(
 
 private val TOP_CHIPS = listOf("tv" to "TV", "upcoming" to "Upcoming", "airing" to "Airing", "movies" to "Movies")
 
+/** Retro tab: decades by their first year. */
+private val DECADES = listOf(1960, 1970, 1980, 1990, 2000)
+
 @Composable
 fun DiscoverScreen(
     onOpenAnime: (Int) -> Unit,
@@ -119,11 +122,12 @@ fun DiscoverScreen(
         KanbuTopBar("Discover") {
             IconButton(onClick = onSearch) { Icon(Icons.Filled.Search, "Search", tint = Color.White, modifier = Modifier.size(28.dp)) }
         }
-        KanbuTabs(listOf("Shows", "Genres", "Categories", "Characters"), tab, { tab = it })
+        KanbuTabs(listOf("Shows", "Genres", "Retro", "Categories", "Characters"), tab, { tab = it })
         when (tab) {
             0 -> ShowsTab(onOpenAnime, onOpenList)
             1 -> GenresTab(onOpenAnime, onOpenList)
-            2 -> CategoriesTab(onOpenList)
+            2 -> RetroTab(onOpenAnime, onOpenList)
+            3 -> CategoriesTab(onOpenList)
             else -> TopCharactersTab(onOpenAnime, onSettings)
         }
     }
@@ -236,6 +240,23 @@ private fun GenresTab(onOpenAnime: (Int) -> Unit, onOpenList: (String, String) -
     }
 }
 
+/** One section per decade: its best-rated shows, oldest decade first. */
+@Composable
+private fun RetroTab(onOpenAnime: (Int) -> Unit, onOpenList: (String, String) -> Unit) {
+    val context = LocalContext.current
+    val app = remember { context.appContainer() }
+    val library by app.library.observeAll().collectAsState(initial = emptyList())
+    val onList = library.associateBy { it.animeId }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 6.dp)) {
+        items(DECADES, key = { "d-$it" }) { decade ->
+            val state = rememberLoad("decade", decade) { app.catalog.decade(decade).distinctBy { it.malId } }
+            SectionCard("${decade}s", link = "View All", onLink = { onOpenList("decade", decade.toString()) }) {
+                AnimeRow(state, onList, onOpenAnime, showType = true)
+            }
+        }
+    }
+}
+
 @Composable
 private fun CategoriesTab(onOpenList: (String, String) -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 6.dp)) {
@@ -313,11 +334,12 @@ suspend fun loadKind(catalog: com.ricky.kanbu.data.Catalog, kind: String, arg: S
     "genre" -> catalog.byGenre(arg)
     "tag" -> catalog.byTag(arg)
     "studio" -> catalog.byStudio(arg)
+    "decade" -> catalog.decade(arg.toIntOrNull() ?: 1990)
     else -> catalog.topAllTime()
 }.distinctBy { it.malId }
 
 fun kindTitle(kind: String, arg: String): String =
-    if (kind == "genre" || kind == "tag" || kind == "studio") arg else if (kind == "bookmarks") "Bookmarks" else CATEGORIES.firstOrNull { it.first == kind }?.second ?: "Anime"
+    if (kind == "genre" || kind == "tag" || kind == "studio") arg else if (kind == "decade") "${arg}s Anime" else if (kind == "bookmarks") "Bookmarks" else CATEGORIES.firstOrNull { it.first == kind }?.second ?: "Anime"
 
 @Composable
 fun AnimeListScreen(kind: String, arg: String, onBack: () -> Unit, onOpenAnime: (Int) -> Unit) {

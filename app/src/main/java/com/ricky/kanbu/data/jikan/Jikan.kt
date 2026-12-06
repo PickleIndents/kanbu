@@ -153,6 +153,10 @@ class JikanApi(private val http: OkHttpClient, private val json: Json) {
     suspend fun topAllTime(page: Int = 1): List<Anime> = list("/top/anime?page=$page${sfw()}")
     suspend fun popular(page: Int = 1): List<Anime> = list("/top/anime?filter=bypopularity&page=$page${sfw()}")
 
+    /** Fallback for [com.ricky.kanbu.data.anilist.AniListApi.decade]: MAL's best-rated shows from the decade starting [startYear]. */
+    suspend fun decade(startYear: Int, page: Int = 1): List<Anime> =
+        list("/anime?start_date=$startYear-01-01&end_date=${startYear + 9}-12-31&order_by=score&sort=desc&page=$page${sfw()}")
+
     /** [day] is one of monday..sunday. */
     suspend fun schedule(day: String): List<Anime> = list("/schedules?filter=$day${sfw()}&limit=25")
 

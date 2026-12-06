@@ -52,6 +52,7 @@ class Catalog(private val anilist: AniListApi, private val jikan: JikanApi, priv
     suspend fun topTv(): List<Anime> = cached("tv", LISTS) { first(al { anilist.topByFormat("TV") }, ml { mal.ranking("tv") }) }
     suspend fun topMovies(): List<Anime> = cached("movies", LISTS) { first(al { anilist.topByFormat("MOVIE") }, ml { mal.ranking("movie") }) }
     suspend fun byGenre(genre: String, page: Int = 1): List<Anime> = cached("genre/$genre/p$page", LISTS) { first(al { anilist.byGenre(genre, page) }) }
+    suspend fun decade(startYear: Int): List<Anime> = cached("decade/$startYear", LISTS) { first(al { anilist.decade(startYear) }, jk { jikan.decade(startYear) }) }
     suspend fun recentlyAired(): List<AiredEpisode> = cached("recent", 15 * ApiCache.MIN) { first(al { anilist.recentlyAired() }) }
     /** The "View All" page: two weeks of episodes, a page at a time. */
     suspend fun recentlyAiredPage(page: Int): List<AiredEpisode> =
@@ -70,6 +71,7 @@ class Catalog(private val anilist: AniListApi, private val jikan: JikanApi, priv
             "upcoming" -> anilist.upcoming(page)
             "genre" -> anilist.byGenre(arg, page)
             "tag" -> anilist.byTag(arg, page)
+            "decade" -> anilist.decade(arg.toInt(), page)
             else -> anilist.topAllTime(page)
         }
     })

@@ -216,6 +216,25 @@ class AniListApi(private val http: OkHttpClient, private val json: Json) {
     suspend fun popular(pageNo: Int = 1): List<Anime> = page("sort: POPULARITY_DESC", pageNo = pageNo)
     suspend fun topAllTime(pageNo: Int = 1): List<Anime> = page("sort: SCORE_DESC", pageNo = pageNo)
 
+    /**
+     * Best-rated shows that started in the ten years from [startYear]. Older decades have far fewer AniList users,
+     * so the popularity floor (which keeps out shows rated by a handful of people) drops with age.
+     */
+    suspend fun decade(startYear: Int, pageNo: Int = 1): List<Anime> {
+        val minPopularity = when {
+            startYear < 1970 -> 500
+            startYear < 1980 -> 1000
+            startYear < 1990 -> 3000
+            else -> 5000
+        }
+        // FuzzyDateInt YYYYMMDD: 19900000 sits before every 1990 date, 20000000 before every 2000 one.
+        return page(
+            "format_not: MUSIC, startDate_greater: ${startYear * 10000}, startDate_lesser: ${(startYear + 10) * 10000}, " +
+                "popularity_greater: $minPopularity, sort: SCORE_DESC",
+            pageNo = pageNo,
+        )
+    }
+
     suspend fun topByFormat(format: String, pageNo: Int = 1): List<Anime> = page("format: $format, sort: SCORE_DESC", pageNo = pageNo)
 
     suspend fun byGenre(genre: String, pageNo: Int = 1): List<Anime> = page(
