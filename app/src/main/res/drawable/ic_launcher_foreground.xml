@@ -4,11 +4,22 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Kanbu "K" from the Canva logo; strokes in the artwork's own coordinates, scaled into the icon's safe zone -->
+    <!-- Kanbu "K": purple stem and lower arm, white upper arm; strokes in the Canva artwork's coordinates, scaled into the icon's safe zone -->
     <group android:scaleX="0.105" android:scaleY="0.105" android:translateX="24.55" android:translateY="-53.0">
-        <path android:strokeColor="#FF7200CF" android:strokeWidth="140" android:strokeLineCap="round" android:pathData="M234,971L394,1187" />
-        <path android:strokeColor="#FF7200CF" android:strokeWidth="140" android:strokeLineCap="round" android:pathData="M168,1144L394,851" />
-        <path android:strokeColor="#FF7200CF" android:strokeWidth="140" android:strokeLineCap="round" android:pathData="M168,851L168,1187" />
-        <path android:strokeColor="#FF5A00A4" android:strokeWidth="140" android:strokeLineCap="round" android:pathData="M168,1135L168,1187" />
+        <group>
+            <!-- The stem stops at the white arm's lower edge -->
+            <clip-path android:pathData="M571.6,735.4L21.7,1448L0,1448L0,600L700,600Z" />
+            <path android:strokeColor="#FF8A2BE8" android:strokeWidth="140" android:strokeLineCap="round" android:pathData="M168,851L168,1187" />
+        </group>
+        <group>
+            <!-- The lower arm comes out from under the white arm -->
+            <clip-path android:pathData="M521.9,570.6L-28,1283.4L-28,1500L700,1500L700,570.6Z" />
+            <path android:strokeColor="#FF8A2BE8" android:strokeWidth="140" android:strokeLineCap="round" android:pathData="M234,971L394,1187" />
+        </group>
+        <group>
+            <!-- The upper arm runs into the stem and stops at its outline -->
+            <clip-path android:pathData="M98,851A70,70 0,0 1,238 851L238,1187A70,70 0,0 1,98 1187Z M238,700L638,700L638,1320L238,1320Z" />
+            <path android:strokeColor="#FFFFFFFF" android:strokeWidth="140" android:strokeLineCap="round" android:pathData="M394,851L60,1284" />
+        </group>
     </group>
 </vector>

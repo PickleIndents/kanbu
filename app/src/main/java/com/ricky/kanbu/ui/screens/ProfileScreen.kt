@@ -1,5 +1,6 @@
 package com.ricky.kanbu.ui.screens
 
+import com.ricky.kanbu.ui.components.KanbuToggle
 import com.ricky.kanbu.data.TitleLanguage
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.RadioButtonDefaults
@@ -25,8 +26,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -147,6 +146,7 @@ fun ProfileScreen(onBack: () -> Unit = {}) {
             }
         }
 
+        AniListPanel()
         if (loggedIn) CloudSyncPanel()
         AppearancePanel()
         TitlesPanel()
@@ -234,10 +234,9 @@ private fun CloudSyncPanel() {
                 Text("Sync notes and favourites", style = MaterialTheme.typography.titleMedium, color = Color.White)
                 Text("Across your devices, signed in with MyAnimeList", color = Kanbu.TextDim, fontSize = 13.sp)
             }
-            Switch(
+            KanbuToggle(
                 checked = state.enabled,
                 onCheckedChange = { app.sync.setEnabled(it) },
-                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Kanbu.Accent),
             )
         }
         Spacer(Modifier.height(8.dp))
@@ -342,10 +341,9 @@ private fun AppearancePanel() {
                 Text("OLED theme", style = MaterialTheme.typography.titleMedium, color = Color.White)
                 Text("Pure black background, easier on OLED screens and battery", color = Kanbu.TextDim, fontSize = 13.sp)
             }
-            Switch(
+            KanbuToggle(
                 checked = oled,
                 onCheckedChange = { app.settings.setOledTheme(it) },
-                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Kanbu.Accent),
             )
         }
     }
@@ -394,7 +392,7 @@ private fun NotificationsPanel() {
                 Text("New episode notifications", style = MaterialTheme.typography.titleMedium, color = Color.White)
                 Text("For shows you're watching or planning, and any show you ring the bell on", color = Kanbu.TextDim, fontSize = 13.sp)
             }
-            Switch(
+            KanbuToggle(
                 checked = enabled,
                 onCheckedChange = { on ->
                     enabled = on
@@ -408,7 +406,6 @@ private fun NotificationsPanel() {
                         }
                     }
                 },
-                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Kanbu.Accent),
             )
         }
     }
@@ -424,4 +421,98 @@ private fun Panel(content: @Composable () -> Unit) {
             .background(Kanbu.Card)
             .padding(14.dp)
     ) { content() }
+}
+
+/** Connect AniList and copy the MyAnimeList list there; MAL stays the master. */
+@Composable
+private fun AniListPanel() {
+    val context = LocalContext.current
+    val app = remember { context.appContainer() }
+    val scope = rememberCoroutineScope()
+    val connected by app.aniListAuth.loggedIn.collectAsState()
+    val state by app.aniListSync.state.collectAsState()
+    var removeMissing by remember { mutableStateOf(app.aniListSync.removeMissing) }
+    var showUnmatched by remember { mutableStateOf(false) }
+    Panel {
+        Text("AniList", style = MaterialTheme.typography.titleMedium, color = Color.White)
+        Spacer(Modifier.height(8.dp))
+        when {
+            !app.aniListAuth.isConfigured -> {
+                Text(
+                    "AniList sync isn't set up in this build. Register an app at anilist.co/settings/developer " +
+                        "with the redirect URL below, put its Client ID in local.properties as anilist.clientId, and rebuild.",
+                    color = Kanbu.TextDim, fontSize = 14.sp,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(com.ricky.kanbu.data.anilist.AniListAuth.REDIRECT_URI, fontFamily = FontFamily.Monospace, color = Kanbu.Accent, fontSize = 14.sp)
+            }
+            !connected -> {
+                Text(
+                    "Copy your MyAnimeList list to AniList and keep it up to date. MyAnimeList stays the main list: " +
+                        "changes made only on AniList are put back to match it.",
+                    color = Kanbu.TextDim, fontSize = 14.sp,
+                )
+                Spacer(Modifier.height(12.dp))
+                AccentButton("Connect AniList", onClick = {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, app.aniListAuth.loginUri()))
+                })
+            }
+            else -> {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AsyncImage(
+                        app.aniListAuth.avatarUrl, null, contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(48.dp).clip(CircleShape).background(Kanbu.CardRaised),
+                    )
+                    Spacer(Modifier.size(12.dp))
+                    Column {
+                        Text(app.aniListAuth.userName ?: "Connected", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp)
+                        val status = when {
+                            state.running && state.total > 0 -> "Updating AniList: ${state.done} of ${state.total}"
+                            state.running -> "Comparing your lists…"
+                            state.error != null -> state.error!!
+                            state.lastRun > 0 -> "Last synced ${com.ricky.kanbu.ui.components.timeAgo(state.lastRun / 1000)}" +
+                                (if (state.lastChanged > 0) " · ${state.lastChanged} updated" else " · up to date")
+                            else -> "Copies your list after each change"
+                        }
+                        Text(status, color = if (state.error != null && !state.running) Kanbu.Reddish else Kanbu.TextDim, fontSize = 13.sp)
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Remove shows deleted from MyAnimeList", color = Color.White, fontSize = 14.sp)
+                        Text("Also deletes AniList shows that aren't on your MAL list", color = Kanbu.TextDim, fontSize = 12.sp)
+                    }
+                    KanbuToggle(
+                        checked = removeMissing,
+                        onCheckedChange = { removeMissing = it; app.aniListSync.removeMissing = it },
+                    )
+                }
+                if (state.unmatched.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "${state.unmatched.size} show${if (state.unmatched.size == 1) "" else "s"} AniList can't match" + if (showUnmatched) " ▲" else " ▼",
+                        color = Kanbu.Accent, fontSize = 13.sp,
+                        modifier = Modifier.clickable { showUnmatched = !showUnmatched },
+                    )
+                    if (showUnmatched) Text(state.unmatched.joinToString("\n"), color = Kanbu.TextDim, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AccentButton(if (state.running) "Syncing…" else "Sync now", onClick = {
+                        if (state.running) return@AccentButton
+                        scope.launch {
+                            val r = app.aniListSync.sync()
+                            Toast.makeText(
+                                context,
+                                r.fold({ if (it == 0) "AniList is up to date" else "Updated $it shows on AniList" }, { it.message ?: "AniList sync failed" }),
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    })
+                    TextButton(onClick = { app.aniListSync.disconnect() }) { Text("Disconnect", color = Kanbu.Reddish) }
+                }
+            }
+        }
+    }
 }

@@ -48,6 +48,7 @@ jobs:
           KANBU_KEY_ALIAS: ${{ secrets.KANBU_KEY_ALIAS }}
           KANBU_KEY_PASSWORD: ${{ secrets.KANBU_KEY_PASSWORD }}
           MAL_CLIENT_ID: ${{ secrets.MAL_CLIENT_ID }}
+          ANILIST_CLIENT_ID: ${{ secrets.ANILIST_CLIENT_ID }}
         run: ./gradlew assembleRelease --no-daemon
 
       - name: Publish release

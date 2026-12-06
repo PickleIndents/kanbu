@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Menu
@@ -337,11 +338,7 @@ fun CoverCard(
                 )
             }
             if (favorite) {
-                Icon(
-                    Icons.Filled.Favorite, null, tint = Color.White,
-                    modifier = Modifier.align(Alignment.TopStart).padding(4.dp).size(22.dp)
-                        .clip(RoundedCornerShape(50)).background(Kanbu.Heart).padding(4.dp),
-                )
+                OutlinedHeart(Modifier.align(Alignment.TopStart).padding(5.dp).size(20.dp), "Favorite")
             }
         }
         Text(
@@ -444,6 +441,7 @@ fun formatScore(score: Double?): String? = score?.let {
 fun timeAgo(epochSeconds: Long): String {
     val minutes = (System.currentTimeMillis() / 1000 - epochSeconds).coerceAtLeast(0) / 60
     return when {
+        minutes < 1 -> "just now"
         minutes < 60 -> "${minutes}m ago"
         minutes < 48 * 60 -> "${minutes / 60}h ago"
         else -> "${minutes / 1440}d ago"
@@ -464,4 +462,13 @@ fun countdown(epochSeconds: Long): String {
         append("${m}m")
     }
     return if (past) "$text ago" else "in $text"
+}
+
+/** The favourite heart: red with a white outline, so it reads on any cover. */
+@Composable
+fun OutlinedHeart(modifier: Modifier = Modifier, contentDescription: String? = null) {
+    Box(modifier) {
+        Icon(Icons.Filled.Favorite, contentDescription, tint = Kanbu.Heart, modifier = Modifier.fillMaxSize())
+        Icon(Icons.Outlined.FavoriteBorder, null, tint = Color.White, modifier = Modifier.fillMaxSize())
+    }
 }

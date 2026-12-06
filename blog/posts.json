@@ -1,0 +1,11 @@
+{
+  "posts": [
+    {
+      "id": "2026-12-06-new-look",
+      "date": "2026-12-06",
+      "tag": "Update",
+      "title": "A new look for Kanbu",
+      "body": "Kanbu has a new logo and a new intro when you open the app. Characters now have their own pages with details from AniList, and this blog is where news about the app will appear."
+    }
+  ]
+}

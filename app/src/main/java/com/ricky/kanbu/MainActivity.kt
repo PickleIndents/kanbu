@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -46,7 +48,6 @@ import androidx.compose.material.icons.filled.Sell
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.CloudDownload
-import androidx.compose.material.icons.filled.Explicit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
@@ -66,13 +67,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.material.icons.filled.Newspaper
+import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -107,6 +110,15 @@ import com.ricky.kanbu.data.ListStatus
 import com.ricky.kanbu.data.alerts.EpisodeAlerts
 import com.ricky.kanbu.data.sync.BackgroundSync
 import com.ricky.kanbu.ui.components.LocalOpenDrawer
+import com.ricky.kanbu.ui.components.BootAnimation
+import com.ricky.kanbu.ui.components.KanbuMark
+import com.ricky.kanbu.ui.components.KanbuPurple
+import androidx.compose.foundation.border
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.saveable.rememberSaveable
 import com.ricky.kanbu.ui.screens.AnimeListScreen
 import com.ricky.kanbu.ui.screens.CalendarScreen
 import com.ricky.kanbu.ui.screens.DetailScreen
@@ -137,14 +149,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // The launch screen's K finishes drawing, then fades and grows away into the app.
-        installSplashScreen().setOnExitAnimationListener { splash ->
-            // A fast start would cut the K off mid-stroke: wait out the rest of its animation (0 on older Android).
-            val left = (splash.iconAnimationStartMillis + splash.iconAnimationDurationMillis - System.currentTimeMillis())
-                .coerceIn(0L, 900L)
-            splash.view.animate().setStartDelay(left).alpha(0f).scaleX(1.08f).scaleY(1.08f).setDuration(220L)
-                .withEndAction { splash.remove() }.start()
-        }
+        // The launch screen is plain night blue; the intro below shows the logo.
+        installSplashScreen()
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -161,12 +167,21 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                 window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(if (oled) android.graphics.Color.BLACK else 0xFF111A29.toInt()))
             }
         }
+        // The intro plays when the app is opened from the launcher, not on rotation or from a notification.
+        val playIntro = savedInstanceState == null && intent?.action == Intent.ACTION_MAIN
         setContent {
             KanbuTheme {
-                KanbuRoot(pendingAnime.value, { pendingAnime.value = null }, pendingWebStream.value) { pendingWebStream.value = null }
+                var intro by rememberSaveable { mutableStateOf(playIntro) }
+                Box(Modifier.fillMaxSize()) {
+                    KanbuRoot(pendingAnime.value, { pendingAnime.value = null }, pendingWebStream.value) { pendingWebStream.value = null }
+                    AnimatedVisibility(intro, enter = EnterTransition.None, exit = fadeOut(tween(250))) {
+                        BootAnimation(onDone = { intro = false })
+                    }
+                }
             }
         }
         handleOAuthRedirect(intent)
+        handleAniListRedirect(intent)
         handleNotificationTap(intent)
         handleWebStream(intent)
 
@@ -197,6 +212,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleOAuthRedirect(intent)
+        handleAniListRedirect(intent)
         handleNotificationTap(intent)
         handleWebStream(intent)
     }
@@ -220,6 +236,26 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     }
 
     /** MyAnimeList sends the browser to kanbu://oauth?code=... once the user approves. */
+    /** kanbu://anilist#access_token=...: AniList approved; save the sign-in and start the first sync. */
+    private fun handleAniListRedirect(intent: Intent?) {
+        val uri = intent?.data ?: return
+        if (uri.scheme != "kanbu" || uri.host != "anilist") return
+        setIntent(Intent(this, MainActivity::class.java))
+        val app = appContainer()
+        lifecycleScope.launch {
+            val connected = app.aniListAuth.handleRedirect(uri).mapCatching { token ->
+                app.catalog.anilist.viewer(token).also { app.aniListAuth.saveUser(it) }
+            }
+            connected.onSuccess { viewer ->
+                Toast.makeText(this@MainActivity, "Connected to AniList as ${viewer.name}. Copying your list…", Toast.LENGTH_LONG).show()
+                com.ricky.kanbu.data.anilist.AniListSync.schedule(this@MainActivity, delaySeconds = 0)
+            }.onFailure {
+                app.aniListAuth.logout()
+                Toast.makeText(this@MainActivity, it.message ?: "Couldn't connect AniList", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     private fun handleOAuthRedirect(intent: Intent?) {
         val uri = intent?.data ?: return
         if (uri.scheme != "kanbu" || uri.host != "oauth") return
@@ -270,6 +306,9 @@ private fun KanbuRoot(
     val titleLanguage by LocalContext.current.appContainer().settings.titleLanguage.collectAsState()
     val scope = rememberCoroutineScope()
     val openAnime: (Int) -> Unit = { id -> nav.navigate("anime/$id") }
+    val openCharacter: (Int, String, Int) -> Unit = { id, name, animeId ->
+        nav.navigate("character/$id?name=${android.net.Uri.encode(name)}&anime=$animeId")
+    }
     var chooser by remember { mutableStateOf(false) }
     if (chooser) SearchChooserDialog(onPick = { mode -> chooser = false; nav.navigate(mode.route) }, onDismiss = { chooser = false })
     com.ricky.kanbu.ui.components.UpdateNotice()
@@ -350,7 +389,7 @@ private fun KanbuRoot(
                 }
                 NavHost(nav, startDestination = "home", modifier = Modifier.fillMaxSize()) {
                     composable("home") { HomeScreen(openAnime, onSettings = { nav.navigate("settings") }, onSearch = { chooser = true }, onSearchList = { nav.navigate("localsearch?search=true") }) }
-                    composable("favorites") { FavoritesScreen(openAnime) }
+                    composable("favorites") { FavoritesScreen(openAnime, openCharacter) }
                     composable("discover") {
                         DiscoverScreen(
                             onOpenAnime = openAnime,
@@ -438,6 +477,24 @@ private fun KanbuRoot(
                     composable("animerecs/{id}", arguments = listOf(navArgument("id") { type = NavType.IntType })) { entry ->
                         com.ricky.kanbu.ui.screens.AnimeRecsScreen(entry.arguments?.getInt("id") ?: 0, onBack = { nav.popBackStack() }, onOpenAnime = openAnime)
                     }
+                    composable(
+                        "character/{id}?name={name}&anime={anime}",
+                        arguments = listOf(
+                            navArgument("id") { type = NavType.IntType },
+                            navArgument("name") { type = NavType.StringType; defaultValue = "" },
+                            navArgument("anime") { type = NavType.IntType; defaultValue = 0 },
+                        ),
+                    ) { entry ->
+                        com.ricky.kanbu.ui.screens.CharacterScreen(
+                            characterId = entry.arguments?.getInt("id") ?: 0,
+                            name = entry.arguments?.getString("name").orEmpty(),
+                            animeId = entry.arguments?.getInt("anime") ?: 0,
+                            onBack = { nav.popBackStack() },
+                            onOpenAnime = openAnime,
+                        )
+                    }
+                    composable("activity") { com.ricky.kanbu.ui.screens.ActivityScreen(onBack = { nav.popBackStack() }, onOpenAnime = openAnime) }
+                    composable("blog") { com.ricky.kanbu.ui.screens.BlogScreen(onBack = { nav.popBackStack() }) }
                     composable("anime/{id}", arguments = listOf(navArgument("id") { type = NavType.IntType })) { entry ->
                         DetailScreen(
                             animeId = entry.arguments?.getInt("id") ?: 0,
@@ -447,6 +504,7 @@ private fun KanbuRoot(
                             onOpenGenre = { g -> nav.navigate("list/genre?arg=${android.net.Uri.encode(g)}") },
                             onOpenStudio = { st -> nav.navigate("list/studio?arg=${android.net.Uri.encode(st)}") },
                             onOpenRecs = { id -> nav.navigate("animerecs/$id") },
+                            onOpenCharacter = openCharacter,
                             onPlay = { url, title, animeId, ep ->
                                 nav.navigate("player?url=${android.net.Uri.encode(url)}&title=${android.net.Uri.encode(title)}&anime=$animeId&ep=$ep")
                             },
@@ -459,7 +517,8 @@ private fun KanbuRoot(
                     Box(
                         Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 16.dp)
                             .size(48.dp).clip(CircleShape).background(Kanbu.Primary)
-                            .clickable { goTab("home") },
+                            // Pop straight back to Home. goTab would save this page as Home's state and restore it.
+                            .clickable { nav.popBackStack("home", inclusive = false) },
                         contentAlignment = Alignment.Center,
                     ) { Icon(Icons.Filled.Home, "Home", tint = Color.White, modifier = Modifier.size(26.dp)) }
                 }
@@ -500,6 +559,9 @@ private fun KanbuDrawer(onNavigate: (String) -> Unit, onOpenAnime: (Int) -> Unit
     val loggedIn by app.auth.loggedIn.collectAsState()
     val library by app.library.observeAll().collectAsState(initial = emptyList())
     val showAdult by app.settings.showAdult.collectAsState()
+    val blogUnread by app.blog.unread.collectAsState()
+    // Checks for new blog posts once, for the side menu's dot.
+    LaunchedEffect(Unit) { runCatching { app.blog.posts() } }
     var confirmAdult by remember { mutableStateOf(false) }
     var avatar by remember { mutableStateOf(app.auth.avatarUrl) }
     LaunchedEffect(loggedIn) {
@@ -514,15 +576,12 @@ private fun KanbuDrawer(onNavigate: (String) -> Unit, onOpenAnime: (Int) -> Unit
     ModalDrawerSheet(Modifier.width(314.dp), drawerContainerColor = Kanbu.Background, drawerShape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 20.dp, top = 28.dp, bottom = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(Color.White), contentAlignment = Alignment.Center) {
-                    Image(painterResource(R.drawable.ic_launcher_foreground), "Kanbu", modifier = Modifier.size(72.dp))
-                }
-                Spacer(Modifier.width(14.dp))
-                Text("Kanbu", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 24.sp)
+                KanbuMark(40.dp)
                 Spacer(Modifier.weight(1f))
                 if (loggedIn) {
                     Box(
-                        Modifier.size(40.dp).clip(CircleShape).background(Kanbu.Card).clickable { onNavigate("settings") },
+                        Modifier.size(40.dp).clip(CircleShape).background(Kanbu.Card)
+                            .border(2.dp, KanbuPurple, CircleShape).clickable { onNavigate("settings") },
                         contentAlignment = Alignment.Center,
                     ) {
                         if (avatar != null) {
@@ -538,7 +597,7 @@ private fun KanbuDrawer(onNavigate: (String) -> Unit, onOpenAnime: (Int) -> Unit
             }
             DrawerItem(Icons.Filled.Favorite, "Favorites", "Shows and Characters") { onNavigate("favorites") }
             DrawerItem(Icons.Filled.Bookmarks, "Bookmarks", "Shows you bookmarked") { onNavigate("list/bookmarks") }
-            DrawerItem(Icons.Filled.CloudDownload, "Debrid", "Play files from your debrid account") { onNavigate("debrid") }
+            DrawerItem(Icons.Filled.CloudDownload, "Debrid Play", null) { onNavigate("debrid") }
             DrawerItem(Icons.Filled.Shuffle, "Random Anime", "From your Plan to Watch") {
                 val planned = library.filter { it.status == ListStatus.PLANNED.key }
                 if (planned.isNotEmpty()) onOpenAnime(planned.random().animeId)
@@ -551,14 +610,11 @@ private fun KanbuDrawer(onNavigate: (String) -> Unit, onOpenAnime: (Int) -> Unit
                 val next = library.filter { it.status == ListStatus.WATCHING.key }.maxByOrNull { it.updatedAt }
                 if (next != null) onOpenAnime(next.animeId) else Toast.makeText(context, "Nothing in Watching yet", Toast.LENGTH_SHORT).show()
             }
-            Spacer(Modifier.height(12.dp))
             DrawerItem(Icons.Filled.ThumbUp, "Recommendations", null) { onNavigate("recs") }
-            Spacer(Modifier.height(12.dp))
             DrawerItem(Icons.Filled.Search, "Anime Search", null) { onNavigate("search") }
             DrawerItem(Icons.Filled.FilterAlt, "Filter my Shows", null) { onNavigate("localsearch") }
             DrawerItem(Icons.Filled.Sell, "Advanced Anime Search", null) { onNavigate("advsearch") }
             DrawerItem(Icons.Filled.DateRange, "Seasonal Anime", null) { onNavigate("seasonal") }
-            Spacer(Modifier.height(12.dp))
             // The app-wide 18+ switch lives only here; turning it on asks you to confirm your age.
             val toggleAdult: () -> Unit = {
                 if (showAdult) {
@@ -567,25 +623,24 @@ private fun KanbuDrawer(onNavigate: (String) -> Unit, onOpenAnime: (Int) -> Unit
                 } else confirmAdult = true
             }
             Row(
-                Modifier.fillMaxWidth().clickable(onClick = toggleAdult).padding(start = 18.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
+                Modifier.fillMaxWidth().height(DRAWER_ROW_HEIGHT).clickable(onClick = toggleAdult).padding(start = 18.dp, end = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Filled.Explicit, null, tint = Kanbu.Reddish, modifier = Modifier.size(26.dp))
-                Spacer(Modifier.width(28.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Enable/Disable 18+", color = Kanbu.Reddish, fontWeight = FontWeight.Medium, fontSize = 14.5.sp)
-                    Text(if (showAdult) "18+ anime are shown" else "18+ anime are hidden", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.5.sp)
+                // The whole row is one striking red, with an "18+" badge in place of a generic icon.
+                val adultRed = Color(0xFFFF1A1A)
+                Box(Modifier.size(30.dp).clip(CircleShape).background(adultRed), contentAlignment = Alignment.Center) {
+                    Text("18+", color = Color.White, fontWeight = FontWeight.Black, fontSize = 11.sp, letterSpacing = (-0.3).sp, maxLines = 1)
                 }
-                Switch(
-                    checked = showAdult,
-                    onCheckedChange = { toggleAdult() },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White, checkedTrackColor = Kanbu.Reddish,
-                        uncheckedThumbColor = Kanbu.TextDim, uncheckedTrackColor = Kanbu.Card, uncheckedBorderColor = Kanbu.Reddish,
-                    ),
-                )
+                Spacer(Modifier.width(24.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Enable/Disable 18+", color = adultRed, fontWeight = FontWeight.Medium, fontSize = 14.5.sp)
+                    Text(if (showAdult) "18+ anime are shown" else "18+ anime are hidden", color = adultRed, fontWeight = FontWeight.Medium, fontSize = 14.5.sp)
+                }
+                com.ricky.kanbu.ui.components.KanbuToggle(showAdult, onCheckedChange = null, color = adultRed)
             }
-            DrawerItem(Icons.Filled.Settings, "Settings", "Account, sync and notifications") { onNavigate("settings") }
+            DrawerItem(Icons.Filled.Timeline, "Activity", null) { onNavigate("activity") }
+            DrawerItem(Icons.Filled.Newspaper, "Blog", null, dot = blogUnread) { onNavigate("blog") }
+            DrawerItem(Icons.Filled.Settings, "Settings", null) { onNavigate("settings") }
         }
     }
     if (confirmAdult) {
@@ -606,17 +661,24 @@ private fun KanbuDrawer(onNavigate: (String) -> Unit, onOpenAnime: (Int) -> Unit
     }
 }
 
+/** Every side menu row is this tall, with or without a subtitle, so they sit evenly spaced. */
+private val DRAWER_ROW_HEIGHT = 49.dp
+
 @Composable
-private fun DrawerItem(icon: ImageVector, title: String, subtitle: String?, titleColor: Color = Color.White, iconTint: Color = Color.White, onClick: () -> Unit) {
+private fun DrawerItem(icon: ImageVector, title: String, subtitle: String?, titleColor: Color = Color.White, iconTint: Color = Color.White, dot: Boolean = false, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 9.dp),
+        Modifier.fillMaxWidth().height(DRAWER_ROW_HEIGHT).clickable(onClick = onClick).padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, null, tint = iconTint, modifier = Modifier.size(26.dp))
         Spacer(Modifier.width(28.dp))
         Column {
-            Text(title, color = titleColor, fontWeight = FontWeight.Medium, fontSize = 14.5.sp)
-            if (subtitle != null) Text(subtitle, color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.5.sp)
+            Text(title, color = titleColor, fontWeight = FontWeight.Medium, fontSize = 14.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle != null) Text(subtitle, color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (dot) {
+            Spacer(Modifier.width(10.dp))
+            Box(Modifier.size(8.dp).clip(CircleShape).background(Kanbu.Accent).semantics { contentDescription = "New post" })
         }
     }
 }

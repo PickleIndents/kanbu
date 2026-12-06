@@ -158,11 +158,6 @@ private fun ShowsTab(onOpenAnime: (Int) -> Unit, onOpenList: (String, String) ->
         SectionCard("Being Watched", link = "View All", onLink = { onOpenList("popular", "") }) {
             AnimeRow(popular, onList, onOpenAnime)
         }
-        SectionCard("Discover Something") {
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GENRES.forEach { g -> OutlineChip(g, { onOpenList("genre", g) }, small = true) }
-            }
-        }
         SectionCard("Recently Released", link = "View All", onLink = { onOpenList("recent", "") }) {
             when (val l = recent.load) {
                 Load.Loading -> LoadingBox()

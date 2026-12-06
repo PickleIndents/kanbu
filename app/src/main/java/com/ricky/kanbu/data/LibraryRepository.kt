@@ -28,6 +28,8 @@ class LibraryRepository(
     private val auth: MalAuth,
     /** Called when a change couldn't reach MAL yet, so it can be retried in the background. */
     private val onUnsentChange: () -> Unit = {},
+    /** Called after any change to the list, from Kanbu or a MAL sync (the AniList sync listens). */
+    private val onChanged: () -> Unit = {},
 ) {
     fun byStatus(status: ListStatus): Flow<List<LibraryEntry>> = dao.byStatus(status.key)
     fun observeAll(): Flow<List<LibraryEntry>> = dao.observeAll()
@@ -83,6 +85,7 @@ class LibraryRepository(
     suspend fun remove(animeId: Int) {
         dao.delete(animeId)
         dao.addPendingDelete(PendingDelete(animeId))
+        onChanged()
         if (auth.loggedIn.value) {
             runCatching { mal.delete(animeId) }
                 .onSuccess { dao.clearPendingDelete(animeId) }
@@ -93,6 +96,7 @@ class LibraryRepository(
     private suspend fun save(entry: LibraryEntry) {
         val dirty = entry.copy(updatedAt = System.currentTimeMillis(), dirty = true)
         dao.upsert(dirty)
+        onChanged()
         if (auth.loggedIn.value) {
             runCatching { mal.updateStatus(dirty.animeId, dirty.status, dirty.watched, dirty.score) }
                 .onSuccess { dao.upsert(dirty.copy(dirty = false)) }
@@ -130,7 +134,8 @@ class LibraryRepository(
                 watched = item.listStatus.watched,
                 score = item.listStatus.score,
                 airing = item.node.status == "currently_airing",
-                updatedAt = old?.updatedAt ?: now,
+                // MAL's own time, so changes made on the website or in other apps show when they happened.
+                updatedAt = item.listStatus.updatedAtMillis ?: old?.updatedAt ?: now,
                 dirty = false,
             )
         }
@@ -138,6 +143,7 @@ class LibraryRepository(
         val removedRemotely = local.keys - merged.map { it.animeId }.toSet()
         if (removedRemotely.isNotEmpty()) dao.deleteAll(removedRemotely.toList())
         dao.upsertAll(merged)
+        onChanged()
         merged.size
     }
 }

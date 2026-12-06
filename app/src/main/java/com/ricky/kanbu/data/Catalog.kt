@@ -13,7 +13,7 @@ import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
 /** Sources in order AniList, Jikan, MAL; one that fails is tried last for five minutes. */
-class Catalog(private val anilist: AniListApi, private val jikan: JikanApi, private val mal: MalCatalog, val cache: ApiCache) {
+class Catalog(val anilist: AniListApi, private val jikan: JikanApi, private val mal: MalCatalog, val cache: ApiCache) {
 
     private val downUntil = ConcurrentHashMap<String, Long>()
 
@@ -37,7 +37,20 @@ class Catalog(private val anilist: AniListApi, private val jikan: JikanApi, priv
         cached("schedule/$day", ApiCache.HOUR) { first(al { anilist.schedule(day) }, jk { jikan.schedule(day) }, ml { mal.schedule(day) }) }
     suspend fun search(query: String): List<Anime> =
         cached("search/${query.trim().lowercase()}", ApiCache.HOUR) { first(al { anilist.search(query) }, jk { jikan.search(query) }, ml { mal.search(query) }) }
+    /** AniList's live feed of list updates (not cached: it's a feed). */
+    suspend fun globalActivity(page: Int = 1): List<com.ricky.kanbu.data.anilist.ActivityItem> = anilist.globalActivity(page)
     suspend fun anime(id: Int): Anime = cached("anime/$id", ApiCache.DAY) { first(al { anilist.anime(id) }, jk { jikan.anime(id) }, ml { mal.anime(id) }) }
+    /**
+     * A character's page from AniList. [characterId] is Kanbu's ID (AniList ID + offset, or a MAL ID that
+     * is looked up on AniList by [name] within the anime [animeId]).
+     */
+    suspend fun character(characterId: Int, name: String, animeId: Int): com.ricky.kanbu.data.anilist.CharacterInfo =
+        cached("character-v2/$characterId", 3 * ApiCache.DAY) {
+            val aniListId = if (characterId >= com.ricky.kanbu.data.local.ANILIST_CHARACTER_OFFSET) characterId - com.ricky.kanbu.data.local.ANILIST_CHARACTER_OFFSET
+            else anilist.findCharacterId(name, animeId) ?: throw AniListException("Couldn't find $name on AniList")
+            anilist.character(aniListId)
+        }
+
     suspend fun characters(id: Int): List<CharacterRole> = cached("chars/$id", 3 * ApiCache.DAY) { first(al { anilist.characters(id) }, jk { jikan.characters(id) }) }
     suspend fun recommendations(id: Int): List<Recommendation> =
         cached("recs/$id", 3 * ApiCache.DAY) { first(al { anilist.recommendations(id) }, jk { jikan.recommendations(id) }, ml { mal.recommendations(id) }) }

@@ -60,7 +60,13 @@ data class MalListStatus(
     val status: String = "plan_to_watch",
     val score: Int = 0,
     @SerialName("num_episodes_watched") val watched: Int = 0,
-)
+    /** When this show was last changed on the list, anywhere (ISO 8601, e.g. 2026-12-06T18:20:11+00:00). */
+    @SerialName("updated_at") val updatedAt: String? = null,
+) {
+    /** [updatedAt] in epoch milliseconds, or null if MAL didn't send one. */
+    val updatedAtMillis: Long?
+        get() = updatedAt?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }
+}
 
 open class MalException(message: String) : Exception(message)
 

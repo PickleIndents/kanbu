@@ -415,6 +415,109 @@ class AniListApi(private val http: OkHttpClient, private val json: Json) {
         }
     }
 
+    // The signed-in user's own list (used by the MAL → AniList sync). Every call needs their [token].
+
+    suspend fun viewer(token: String): AlViewer =
+        post<AlViewerData>("query { Viewer { id name avatar { medium } } }", token = token).viewer
+            ?: throw AniListException("AniList didn't say who's signed in")
+
+    /** AniList IDs for MyAnimeList IDs, 50 at a time; shows AniList can't match are left out. */
+    suspend fun idsForMal(malIds: List<Int>): Map<Int, Int> {
+        val found = mutableMapOf<Int, Int>()
+        malIds.distinct().chunked(50).forEach { chunk ->
+            val query = "query (\$ids: [Int]) { Page(perPage: 50) { media(idMal_in: \$ids, type: ANIME) { id idMal } } }"
+            val vars = buildJsonObject { putJsonArray("ids") { chunk.forEach { add(it) } } }
+            post<AlIdPage>(query, vars).page.media.forEach { m -> m.idMal?.let { found[it] = m.id } }
+        }
+        return found
+    }
+
+    /** Every anime on the user's list, scores out of 100. */
+    suspend fun userList(token: String, userId: Int): List<AlListEntry> {
+        val entries = mutableListOf<AlListEntry>()
+        var chunk = 1
+        while (chunk <= 20) {
+            val query = """
+                query { MediaListCollection(userId: $userId, type: ANIME, chunk: $chunk, perChunk: 500) { hasNextChunk
+                  lists { entries { id mediaId status progress score(format: POINT_100) media { id idMal } } } } }
+            """.trimIndent()
+            val collection = post<AlListCollectionData>(query, token = token).collection ?: break
+            entries += collection.lists.flatMap { it.entries }
+            if (!collection.hasNextChunk) break
+            chunk++
+        }
+        // A show can sit in a custom list as well as its status list.
+        return entries.distinctBy { it.id }
+    }
+
+    /** Adds or updates a show on the user's list. [score100] is out of 100; null leaves the score as it is. */
+    suspend fun saveListEntry(token: String, mediaId: Int, status: String, progress: Int, score100: Int?) {
+        val scoreArg = if (score100 != null) ", scoreRaw: $score100" else ""
+        val query = "mutation { SaveMediaListEntry(mediaId: $mediaId, status: $status, progress: $progress$scoreArg) { id } }"
+        post<AlSaveData>(query, token = token)
+    }
+
+    suspend fun deleteListEntry(token: String, entryId: Int) {
+        post<AlDeleteData>("mutation { DeleteMediaListEntry(id: $entryId) { deleted } }", token = token)
+    }
+
+    /** AniList's global feed of anime list updates, newest first, without 18+ shows unless they're turned on. */
+    suspend fun globalActivity(pageNo: Int = 1): List<ActivityItem> {
+        val query = """
+            query { Page(page: $pageNo, perPage: 30) { activities(type: ANIME_LIST, sort: ID_DESC) { ... on ListActivity {
+              id status progress createdAt likeCount replyCount user { name avatar { medium } }
+              media { idMal isAdult title { romaji english } coverImage { medium } } } } } }
+        """.trimIndent() + "\n# ${System.currentTimeMillis() / 20_000}" // a fresh feed every 20 s, past the answer cache
+        return post<AlActivityData>(query).page.activities.filterNotNull().mapNotNull { a ->
+            val m = a.media ?: return@mapNotNull null
+            if (!ContentFilter.allows(m.isAdult)) return@mapNotNull null
+            ActivityItem(
+                id = a.id,
+                userName = a.user?.name.orEmpty(),
+                avatarUrl = a.user?.avatar?.medium,
+                action = activityAction(a.status, a.progress),
+                animeMalId = m.idMal,
+                animeTitle = m.title.english ?: m.title.romaji ?: "",
+                coverUrl = m.coverImage?.medium,
+                createdAt = a.createdAt,
+                likes = a.likeCount,
+                replies = a.replyCount,
+            )
+        }
+    }
+
+    /** A character's page by AniList ID: facts, description, the anime they're in and their voice actors. */
+    suspend fun character(aniListId: Int): CharacterInfo {
+        val query = """
+            query { Character(id: $aniListId) { id name { full native alternative } image { large medium } description
+              gender age bloodType dateOfBirth { year month day } favourites siteUrl
+              media(type: ANIME, sort: [POPULARITY_DESC], perPage: 25) { edges { characterRole
+                node { idMal isAdult title { romaji english native } coverImage { large } }
+                voiceActors(sort: [RELEVANCE, ID]) { id name { full } image { medium } languageV2 } } } } }
+        """.trimIndent()
+        return post<AlCharacterData>(query).character?.toInfo() ?: throw AniListException("AniList doesn't have this character")
+    }
+
+    /**
+     * Finds a MyAnimeList character on AniList, which has no MAL IDs for characters: first among the
+     * characters of the anime they were found in, then by a name search.
+     */
+    suspend fun findCharacterId(name: String, animeMalId: Int): Int? {
+        if (animeMalId > 0) {
+            val query = """
+                query { Media(idMal: $animeMalId, type: ANIME) { characters(perPage: 100, sort: [ROLE, RELEVANCE, ID]) { nodes { id name { full native alternative } } } } }
+            """.trimIndent()
+            val nodes = runCatching { post<AlMediaCharacters>(query).media?.characters?.nodes.orEmpty() }.getOrDefault(emptyList())
+            nodes.firstOrNull { n -> (listOf(n.name.full, n.name.native) + n.name.alternative).any { it != null && sameName(it, name) } }
+                ?.let { return it.id }
+        }
+        val search = """
+            query (${'$'}q: String) { Page(perPage: 10) { characters(search: ${'$'}q) { id name { full native alternative } } } }
+        """.trimIndent()
+        val found = post<AlSearchCharacters>(search, buildJsonObject { put("q", name) }).page.characters
+        return (found.firstOrNull { n -> n.name.full?.let { sameName(it, name) } == true } ?: found.firstOrNull())?.id
+    }
+
     suspend fun recommendations(malId: Int, pageNo: Int = 1, perPage: Int = 15): List<Recommendation> {
         val query = """
             query { Media(idMal: $malId, type: ANIME) { recommendations(page: $pageNo, perPage: $perPage, sort: RATING_DESC) {
@@ -453,19 +556,20 @@ class AniListApi(private val http: OkHttpClient, private val json: Json) {
     private suspend fun media(query: String): AlMedia =
         post<AlMediaData>(query).media ?: throw AniListException("AniList doesn't have this show")
 
-    private suspend inline fun <reified T> post(query: String, variables: JsonObject? = null): T {
+    /** [token]: an AniList sign-in, for the user's own list; those answers are never cached. */
+    private suspend inline fun <reified T> post(query: String, variables: JsonObject? = null, token: String? = null): T {
         val body = buildJsonObject {
             put("query", JsonPrimitive(query))
             if (variables != null) put("variables", variables)
         }.toString()
         // Cache recent answers so scrolling back over the Genres rows doesn't re-fetch them.
-        cache[body]?.takeIf { System.currentTimeMillis() - it.first < CACHE_MS }?.let { (_, cached) ->
+        if (token == null) cache[body]?.takeIf { System.currentTimeMillis() - it.first < CACHE_MS }?.let { (_, cached) ->
             json.decodeFromString<AlResponse<T>>(cached).data?.let { return it }
         }
-        val text = send(body)
+        val text = send(body, token)
         val response = json.decodeFromString<AlResponse<T>>(text)
         response.data?.let {
-            if (response.errors.isNullOrEmpty()) {
+            if (token == null && response.errors.isNullOrEmpty()) {
                 if (cache.size > 300) cache.clear()
                 cache[body] = System.currentTimeMillis() to text
             }
@@ -478,12 +582,13 @@ class AniListApi(private val http: OkHttpClient, private val json: Json) {
     private val cache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, String>>()
     private val CACHE_MS = 10 * 60_000L
 
-    private suspend fun send(body: String): String = withContext(Dispatchers.IO) {
+    private suspend fun send(body: String, token: String? = null): String = withContext(Dispatchers.IO) {
         // AniList allows roughly 30-90 requests a minute; on "slow down", wait as long as it asks and retry.
         for (attempt in 0 until 4) {
             val request = Request.Builder()
                 .url(endpoint)
                 .header("Accept", "application/json")
+                .apply { if (token != null) header("Authorization", "Bearer $token") }
                 .post(body.toRequestBody("application/json".toMediaType()))
                 .build()
             val (code, text, retryAfter) = try {

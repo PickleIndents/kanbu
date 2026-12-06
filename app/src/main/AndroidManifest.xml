@@ -49,6 +49,14 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="kanbu" android:host="oauth" />
             </intent-filter>
+
+            <!-- AniList sends the user back here after connecting: kanbu://anilist -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="kanbu" android:host="anilist" />
+            </intent-filter>
         </activity>
         <activity
             android:name=".ui.browser.BrowserActivity"

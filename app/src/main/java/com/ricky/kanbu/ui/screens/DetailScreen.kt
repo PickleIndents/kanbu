@@ -159,13 +159,15 @@ fun DetailScreen(
     /** Plays a found episode; animeId and episode let the player mark it watched and resume it. */
     onPlay: (url: String, title: String, animeId: Int, episode: Int) -> Unit = { _, _, _, _ -> },
     onOpenRecs: (Int) -> Unit = {},
+    /** Opens a character's page: Kanbu character ID, name, and this anime's ID. */
+    onOpenCharacter: (id: Int, name: String, animeId: Int) -> Unit = { _, _, _ -> },
 ) {
     val context = LocalContext.current
     val app = remember { context.appContainer() }
     val state = rememberLoad(animeId) { app.catalog.anime(animeId) }
 
     when (val load = state.load) {
-        is Load.Ok -> DetailContent(load.value, onBack, onOpenAnime, onSettings, onOpenGenre, onOpenStudio, onPlay, onOpenRecs)
+        is Load.Ok -> DetailContent(load.value, onBack, onOpenAnime, onSettings, onOpenGenre, onOpenStudio, onPlay, onOpenRecs, onOpenCharacter)
         else -> Column(Modifier.fillMaxSize()) {
             com.ricky.kanbu.ui.components.KanbuTopBar("", onBack = onBack)
             LoadContent(state, Modifier.fillMaxSize(), fullScreen = true) {}
@@ -185,6 +187,7 @@ private fun DetailContent(
     onOpenStudio: (String) -> Unit,
     onPlay: (url: String, title: String, animeId: Int, episode: Int) -> Unit,
     onOpenRecs: (Int) -> Unit,
+    onOpenCharacter: (id: Int, name: String, animeId: Int) -> Unit,
 ) {
     val context = LocalContext.current
     val app = remember { context.appContainer() }
@@ -411,7 +414,7 @@ private fun DetailContent(
                         CharacterContent(characters) { list ->
                             LazyRow(contentPadding = PaddingValues(horizontal = 9.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 items(list.take(20), key = { it.character.malId }) { role ->
-                                    CharacterTile(role, role.character.malId in favoriteIds, Modifier.width(110.dp)) { toggleFavorite(role) }
+                                    CharacterTile(role, role.character.malId in favoriteIds, Modifier.width(110.dp), { onOpenCharacter(role.character.malId, role.character.name, anime.malId) }) { toggleFavorite(role) }
                                 }
                             }
                         }
@@ -494,7 +497,7 @@ private fun DetailContent(
                 ) {
                     items(list.size, key = { list[it].character.malId }) { i ->
                         val role = list[i]
-                        CharacterTile(role, role.character.malId in favoriteIds, Modifier.fillMaxWidth()) { toggleFavorite(role) }
+                        CharacterTile(role, role.character.malId in favoriteIds, Modifier.fillMaxWidth(), { onOpenCharacter(role.character.malId, role.character.name, anime.malId) }) { toggleFavorite(role) }
                     }
                 }
             }
@@ -822,9 +825,9 @@ private fun CharacterContent(state: LoadState<List<CharacterRole>>, content: @Co
 }
 
 @Composable
-private fun CharacterTile(role: CharacterRole, favorite: Boolean, modifier: Modifier, onToggle: () -> Unit) {
+private fun CharacterTile(role: CharacterRole, favorite: Boolean, modifier: Modifier, onOpen: () -> Unit, onToggle: () -> Unit) {
     val c = role.character
-    Column(modifier) {
+    Column(modifier.clip(RoundedCornerShape(2.dp)).clickable(onClick = onOpen)) {
         Box(Modifier.fillMaxWidth().aspectRatio(110f / 170f).clip(RoundedCornerShape(2.dp)).background(Kanbu.CardRaised)) {
             AsyncImage(c.imageUrl, c.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             Box(Modifier.fillMaxWidth().height(50.dp).background(Brush.verticalGradient(listOf(Color(0x99000000), Color.Transparent))))

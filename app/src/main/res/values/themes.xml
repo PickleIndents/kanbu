@@ -9,11 +9,10 @@
         <item name="android:colorAccent">@color/kanbu_accent</item>
     </style>
 
-    <!-- Launch screen: the logo's K on a white disc over the app's night blue, then Theme.Kanbu. -->
-    <style name="Theme.Kanbu.Starting" parent="Theme.SplashScreen.IconBackground">
+    <!-- Launch screen: plain night blue, so the app's own intro (the K spinning in) plays without a second logo before it. -->
+    <style name="Theme.Kanbu.Starting" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/kanbu_background</item>
-        <item name="windowSplashScreenIconBackgroundColor">@color/kanbu_icon_background</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_blank</item>
         <item name="postSplashScreenTheme">@style/Theme.Kanbu</item>
     </style>
 </resources>

@@ -18,6 +18,8 @@ fun prop(key: String, env: String): String? =
         ?: System.getenv(env)?.trim()?.takeIf { it.isNotEmpty() }
 
 val malClientId: String = prop("mal.clientId", "MAL_CLIENT_ID") ?: ""
+// AniList app registration (redirect kanbu://anilist); a public ID, not a secret.
+val aniListClientId: String = prop("anilist.clientId", "ANILIST_CLIENT_ID") ?: ""
 val syncBaseUrl: String = localProps.getProperty("sync.baseUrl", "https://kanbu-sync.kanbusync.workers.dev").trim()
 // search.token is a secret: local.properties only, never git (or enter it in the app).
 val searchBaseUrl: String = localProps.getProperty("search.baseUrl", "https://anime-search.kanbusync.workers.dev").trim()
@@ -35,6 +37,7 @@ android {
         versionCode = 10
         versionName = "0.6.4"
         buildConfigField("String", "MAL_CLIENT_ID", "\"$malClientId\"")
+        buildConfigField("String", "ANILIST_CLIENT_ID", "\"$aniListClientId\"")
         buildConfigField("String", "SYNC_BASE_URL", "\"$syncBaseUrl\"")
         buildConfigField("String", "SEARCH_BASE_URL", "\"$searchBaseUrl\"")
         buildConfigField("String", "SEARCH_TOKEN", "\"$searchToken\"")

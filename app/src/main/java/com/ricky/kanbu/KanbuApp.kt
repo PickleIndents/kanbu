@@ -74,7 +74,11 @@ class AppContainer(context: Context) {
     private val appContext = context.applicationContext
     private val catchUp: () -> Unit = { if (auth.loggedIn.value) BackgroundSync.scheduleCatchUp(appContext) }
 
-    val library = LibraryRepository(db.libraryDao(), mal, auth, onUnsentChange = catchUp)
+    val aniListAuth = com.ricky.kanbu.data.anilist.AniListAuth(context)
+    val library = LibraryRepository(
+        db.libraryDao(), mal, auth, onUnsentChange = catchUp,
+        onChanged = { if (aniListAuth.loggedIn.value) com.ricky.kanbu.data.anilist.AniListSync.schedule(appContext) },
+    )
     val sync = SyncRepository(context, SyncApi(http, json, BuildConfig.SYNC_BASE_URL), auth, db.noteDao(), db.favoriteDao())
     val kanon = KanonRepository(db.noteDao(), db.favoriteDao(), sync, onChange = catchUp)
     val alerts = EpisodeAlerts(context, http, json)
@@ -84,6 +88,8 @@ class AppContainer(context: Context) {
     val animePahe = com.ricky.kanbu.data.search.AnimePahe(context, http, json)
     val openSubtitles = com.ricky.kanbu.data.subs.OpenSubtitles(context, http, json)
     val updater = com.ricky.kanbu.data.update.AppUpdater(context, http, json)
+    val blog = com.ricky.kanbu.data.blog.Blog(context, http, json)
+    val aniListSync = com.ricky.kanbu.data.anilist.AniListSync(context, catalog.anilist, aniListAuth, library, json)
 }
 
 fun Context.appContainer(): AppContainer = (applicationContext as KanbuApp).container

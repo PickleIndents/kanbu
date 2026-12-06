@@ -2,6 +2,7 @@
 
 package com.ricky.kanbu.ui.screens
 
+import com.ricky.kanbu.ui.components.OutlinedHeart
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -56,7 +57,7 @@ import com.ricky.kanbu.ui.theme.Kanbu
 import kotlinx.coroutines.launch
 
 @Composable
-fun FavoritesScreen(onOpenAnime: (Int) -> Unit) {
+fun FavoritesScreen(onOpenAnime: (Int) -> Unit, onOpenCharacter: (id: Int, name: String, animeId: Int) -> Unit = { _, _, _ -> }) {
     val context = LocalContext.current
     val app = remember { context.appContainer() }
     val scope = rememberCoroutineScope()
@@ -79,12 +80,12 @@ fun FavoritesScreen(onOpenAnime: (Int) -> Unit) {
                         name = fav.name,
                         subtitle = fav.animeTitle,
                         imageUrl = fav.imageUrl,
-                        onClick = { onOpenAnime(fav.animeId) },
+                        onClick = { onOpenCharacter(fav.characterId, fav.name, fav.animeId) },
                         badge = {
                             IconButton(
                                 onClick = { scope.launch { app.kanon.removeFavorite(fav.characterId) } },
-                                modifier = Modifier.padding(4.dp).size(32.dp).clip(CircleShape).background(Kanbu.Heart),
-                            ) { Icon(Icons.Filled.Favorite, contentDescription = "Remove from favourites", tint = Color.White, modifier = Modifier.size(16.dp)) }
+                                modifier = Modifier.padding(4.dp).size(32.dp),
+                            ) { OutlinedHeart(Modifier.size(24.dp), "Remove from favourites") }
                         },
                     )
                 }
@@ -127,7 +128,7 @@ fun FavoritesScreen(onOpenAnime: (Int) -> Unit) {
                                 name = c.name,
                                 subtitle = c.animeTitle,
                                 imageUrl = c.imageUrl,
-                                onClick = { if (c.animeId > 0) onOpenAnime(c.animeId) },
+                                onClick = { onOpenCharacter(c.characterId, c.name, c.animeId) },
                                 badge = {
                                     Row(
                                         Modifier.padding(4.dp).clip(RoundedCornerShape(5.dp)).background(Kanbu.Heart)
