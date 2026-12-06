@@ -513,25 +513,24 @@ private fun KanbuDrawer(onNavigate: (String) -> Unit, onOpenAnime: (Int) -> Unit
 
     ModalDrawerSheet(Modifier.width(314.dp), drawerContainerColor = Kanbu.Background, drawerShape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 20.dp, top = 28.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 20.dp, top = 28.dp, bottom = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(Color.White), contentAlignment = Alignment.Center) {
                     Image(painterResource(R.drawable.ic_launcher_foreground), "Kanbu", modifier = Modifier.size(72.dp))
                 }
                 Spacer(Modifier.width(14.dp))
                 Text("Kanbu", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 24.sp)
-            }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(52.dp).clip(CircleShape).background(Kanbu.Card), contentAlignment = Alignment.Center) {
-                    if (avatar != null) {
-                        AsyncImage(avatar, "Profile picture", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                    } else {
-                        Icon(Icons.Filled.Person, null, tint = Kanbu.TextDim)
+                Spacer(Modifier.weight(1f))
+                if (loggedIn) {
+                    Box(
+                        Modifier.size(40.dp).clip(CircleShape).background(Kanbu.Card).clickable { onNavigate("settings") },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (avatar != null) {
+                            AsyncImage(avatar, "Your MyAnimeList profile", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        } else {
+                            Icon(Icons.Filled.Person, "Your MyAnimeList profile", tint = Kanbu.TextDim)
+                        }
                     }
-                }
-                Spacer(Modifier.width(16.dp))
-                Column {
-                    Text(if (loggedIn) app.auth.username ?: "Signed in" else "Kanbu", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                    Text(if (loggedIn) "MyAnimeList" else "Not signed in", color = Kanbu.TextDim, fontSize = 13.sp)
                 }
             }
             if (!loggedIn) {
