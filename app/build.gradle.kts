@@ -12,7 +12,12 @@ val localProps = Properties().apply {
     val f = rootProject.file("local.properties")
     if (f.exists()) f.inputStream().use { load(it) }
 }
-val malClientId: String = localProps.getProperty("mal.clientId", "").trim()
+/** A local.properties value, or on CI (no local.properties) the matching environment variable. */
+fun prop(key: String, env: String): String? =
+    localProps.getProperty(key)?.trim()?.takeIf { it.isNotEmpty() }
+        ?: System.getenv(env)?.trim()?.takeIf { it.isNotEmpty() }
+
+val malClientId: String = prop("mal.clientId", "MAL_CLIENT_ID") ?: ""
 val syncBaseUrl: String = localProps.getProperty("sync.baseUrl", "https://kanbu-sync.kanbusync.workers.dev").trim()
 // search.token is a secret: local.properties only, never git (or enter it in the app).
 val searchBaseUrl: String = localProps.getProperty("search.baseUrl", "https://anime-search.kanbusync.workers.dev").trim()
@@ -36,15 +41,16 @@ android {
         buildConfigField("String", "OPENSUBTITLES_API_KEY", "\"$openSubtitlesKey\"")
     }
 
-    // Release key paths and passwords live in local.properties, never in git.
-    val releaseStore = localProps.getProperty("release.storeFile")?.trim()?.takeIf { it.isNotEmpty() }
+    // Release key path and passwords come from local.properties at home, or from
+    // environment variables (GitHub Actions secrets) on CI. Never from git.
+    val releaseStore = prop("release.storeFile", "KANBU_KEYSTORE_FILE")
     signingConfigs {
         if (releaseStore != null) {
             create("release") {
                 storeFile = file(releaseStore)
-                storePassword = localProps.getProperty("release.storePassword")
-                keyAlias = localProps.getProperty("release.keyAlias")
-                keyPassword = localProps.getProperty("release.keyPassword")
+                storePassword = prop("release.storePassword", "KANBU_STORE_PASSWORD")
+                keyAlias = prop("release.keyAlias", "KANBU_KEY_ALIAS")
+                keyPassword = prop("release.keyPassword", "KANBU_KEY_PASSWORD")
             }
         }
     }
