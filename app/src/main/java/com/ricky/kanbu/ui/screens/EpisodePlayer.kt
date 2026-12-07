@@ -142,7 +142,7 @@ fun PlayEpisodeDialog(
                 if (connected.size > 1) {
                     Spacer(Modifier.width(8.dp))
                     connected.forEach { s ->
-                        OutlineChip(s.label, { serviceName = s.name; app.episodes.service = s.name; pending = null }, selected = s == service, small = true)
+                        OutlineChip(s.label, { serviceName = s.name; app.episodes.service = s.name; pending = null }, selected = s == service, small = true, logo = com.ricky.kanbu.data.siteLogo(s.domain))
                     }
                 }
             }

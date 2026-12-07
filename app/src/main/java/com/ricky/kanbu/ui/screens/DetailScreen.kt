@@ -213,24 +213,24 @@ private fun DetailContent(
     var editingNote by remember { mutableStateOf<EpisodeNote?>(null) }
     // "debrid:TORBOX"-style values mean the Watch button plays through that debrid service.
     var siteName by rememberSaveable(anime.malId) { mutableStateOf(app.settings.preferredService) }
-    // Debrid is the default when connected; a streaming site wins only when you picked or remembered one.
+    // The Sites tab is the default: its first site unless you picked or remembered another site or a debrid service.
     val extraSites = remember(anime.malId) { ExtraSites.forTitle(anime.title) }
     val allSites = anime.streaming + extraSites
-    val chosenSite = siteName?.takeIf { n -> !n.startsWith(DEBRID_CHOICE_PREFIX) && allSites.any { it.name == n } }
     val pickedDebrid = siteName?.takeIf { it.startsWith(DEBRID_CHOICE_PREFIX) }?.removePrefix(DEBRID_CHOICE_PREFIX)
         ?.let { n -> debridServices.firstOrNull { it.name == n } }
-        ?: if (chosenSite == null) debridServices.firstOrNull { it.name == app.episodes.service } ?: debridServices.firstOrNull() else null
-    val pickedSite = if (pickedDebrid != null) null else allSites.firstOrNull { it.name == siteName } ?: allSites.firstOrNull()
+    val pickedSite = if (pickedDebrid != null) null
+        else allSites.firstOrNull { it.name == siteName } ?: extraSites.firstOrNull() ?: allSites.firstOrNull()
     var castDialog by remember { mutableStateOf(false) }
     val bookmarks by app.settings.bookmarks.collectAsState()
     val castUrl = pickedSite?.url
-    // AnimePahe links straight to the show's next episode (or series page) when its search API finds a match.
+    // AnimePahe and AniStream link straight to the show's next episode (or show page) when they find a match.
     val openSite: (StreamLink) -> Unit = { site ->
-        if (site.name != ExtraSites.ANIMEPAHE) openInAppBrowser(context, site.url, anime.malId)
+        if (site.name != ExtraSites.ANIMEPAHE && site.name != ExtraSites.ANISTREAM) openInAppBrowser(context, site.url, anime.malId)
         else scope.launch {
             val total = anime.episodes?.takeIf { it > 0 }
             val next = ((entry?.watched ?: 0) + 1).let { n -> if (total != null) n.coerceAtMost(total) else n }
-            openInAppBrowser(context, app.animePahe.pageFor(anime, next) ?: site.url, anime.malId)
+            val page = if (site.name == ExtraSites.ANIMEPAHE) app.animePahe.pageFor(anime, next) else app.aniStream.pageFor(anime, next)
+            openInAppBrowser(context, page ?: site.url, anime.malId)
         }
     }
 
@@ -603,7 +603,7 @@ private fun DetailContent(
         DialogKind.SITES -> ServicePickerDialog(
             services = anime.streaming,
             extra = extraSites,
-            current = siteName,
+            current = pickedSite?.name,
             preferred = app.settings.preferredService,
             debrid = debridServices,
             pickedDebrid = pickedDebrid,

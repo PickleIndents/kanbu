@@ -277,20 +277,25 @@ fun LinkText(text: String, onClick: () -> Unit, color: Color = Color.White) {
 }
 
 @Composable
-fun OutlineChip(text: String, onClick: () -> Unit, selected: Boolean = false, small: Boolean = false) {
-    Text(
-        text,
-        color = Color.White,
-        fontWeight = FontWeight.Bold,
-        fontSize = if (small) 14.sp else 16.sp,
-        modifier = Modifier
-            .height(if (small) 30.dp else 32.dp)
-            .clip(RoundedCornerShape(4.dp))
-            .background(if (selected) Kanbu.Accent.copy(alpha = 0.25f) else Color.Transparent)
-            .border(2.dp, Kanbu.Accent, RoundedCornerShape(4.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = if (small) 4.dp else 5.dp),
-    )
+fun OutlineChip(text: String, onClick: () -> Unit, selected: Boolean = false, small: Boolean = false, logo: String? = null) {
+    val modifier = Modifier
+        .height(if (small) 30.dp else 32.dp)
+        .clip(RoundedCornerShape(4.dp))
+        .background(if (selected) Kanbu.Accent.copy(alpha = 0.25f) else Color.Transparent)
+        .border(2.dp, Kanbu.Accent, RoundedCornerShape(4.dp))
+        .clickable(onClick = onClick)
+    val label = @Composable { m: Modifier ->
+        Text(text, color = Color.White, fontWeight = FontWeight.Bold, fontSize = if (small) 14.sp else 16.sp, modifier = m)
+    }
+    if (logo == null) {
+        label(modifier.padding(horizontal = 14.dp, vertical = if (small) 4.dp else 5.dp))
+        return
+    }
+    Row(modifier.padding(start = 10.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        AsyncImage(logo, null, modifier = Modifier.size(if (small) 14.dp else 16.dp).clip(RoundedCornerShape(3.dp)))
+        Spacer(Modifier.width(6.dp))
+        label(Modifier)
+    }
 }
 
 data class CardBadge(val text: String, val color: Color = Kanbu.Badge)

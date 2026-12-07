@@ -12,11 +12,12 @@ enum class DebridService(
     /** True: a code approved on the site; false: a pasted API key. */
     val usesCode: Boolean,
     val keyPage: String? = null,
+    val domain: String,
 ) {
-    REAL_DEBRID("Real-Debrid", usesCode = true),
-    ALLDEBRID("AllDebrid", usesCode = true),
-    PREMIUMIZE("Premiumize", usesCode = false, keyPage = "https://www.premiumize.me/account"),
-    TORBOX("TorBox", usesCode = false, keyPage = "https://torbox.app/settings"),
+    REAL_DEBRID("Real-Debrid", usesCode = true, domain = "real-debrid.com"),
+    ALLDEBRID("AllDebrid", usesCode = true, domain = "alldebrid.com"),
+    PREMIUMIZE("Premiumize", usesCode = false, keyPage = "https://www.premiumize.me/account", domain = "premiumize.me"),
+    TORBOX("TorBox", usesCode = false, keyPage = "https://torbox.app/settings", domain = "torbox.app"),
 }
 
 /** [premiumUntil] is epoch seconds, when the service says. */

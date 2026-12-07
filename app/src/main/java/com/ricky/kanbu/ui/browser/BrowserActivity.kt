@@ -85,6 +85,8 @@ class BrowserActivity : ComponentActivity() {
         private const val EXTRA_URL = "url"
         private const val PREFS = "browser"
         private const val KEY_ADBLOCK = "adblock"
+        private val MEDIA_EXT = listOf(".m3u8", ".mp4", ".webm", ".mkv", ".vtt", ".srt", ".ass")
+        private val PROXY_PARAMS = listOf("url", "u", "src", "file")
 
         /**
          * Some sites sandbox their player iframe to stop its popups, and the players refuse to run sandboxed
@@ -454,7 +456,8 @@ class BrowserActivity : ComponentActivity() {
     /** Called on WebView's network thread for every sub-resource that isn't blocked. */
     private fun catchMedia(request: WebResourceRequest) {
         val url = request.url
-        val path = url.path?.lowercase() ?: return
+        // Proxied media ("https://proxy/fetch?url=https://cdn/…/master.m3u8") is judged by the address it wraps.
+        val path = mediaPath(url) ?: return
         val headers = request.requestHeaders.filterKeys { k ->
             !k.equals("Range", true) && !k.equals("Accept-Encoding", true) && !k.equals("Accept", true)
         }
@@ -474,6 +477,14 @@ class BrowserActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun mediaPath(url: Uri): String? {
+        val own = url.path?.lowercase() ?: return null
+        if (MEDIA_EXT.any { own.endsWith(it) }) return own
+        val inner = PROXY_PARAMS.firstNotNullOfOrNull { p -> runCatching { url.getQueryParameter(p) }.getOrNull() }
+            ?.let { runCatching { Uri.parse(it).path?.lowercase() }.getOrNull() }
+        return inner?.takeIf { p -> MEDIA_EXT.any { p.endsWith(it) } } ?: own
     }
 
     private fun offerVideo(video: CaughtVideo) {

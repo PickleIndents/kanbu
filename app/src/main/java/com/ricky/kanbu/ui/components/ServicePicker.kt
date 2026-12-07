@@ -2,6 +2,7 @@ package com.ricky.kanbu.ui.components
 
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -39,6 +40,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.ricky.kanbu.data.debrid.DebridService
+import com.ricky.kanbu.data.siteLogo
 import com.ricky.kanbu.data.jikan.StreamLink
 import com.ricky.kanbu.ui.theme.Kanbu
 
@@ -66,12 +68,13 @@ fun ServicePickerDialog(
     var rememberAll by remember { mutableStateOf(preferred != null) }
     var tab by remember {
         mutableStateOf(
+            // Sites first, unless a debrid service or a paid site is the current choice.
             when {
-                extra.any { it.name == current } -> 2
                 pickedDebrid != null -> 1
+                extra.none { it.name == current } && services.any { it.name == current } -> 0
+                extra.isNotEmpty() -> 2
                 services.isNotEmpty() -> 0
-                debrid.isNotEmpty() || extra.isEmpty() -> 1
-                else -> 2
+                else -> 1
             }
         )
     }
@@ -97,7 +100,13 @@ fun ServicePickerDialog(
                 Checkbox(rememberAll, { rememberAll = it }, colors = CheckboxDefaults.colors(checkedColor = Kanbu.Accent, checkmarkColor = Kanbu.Background, uncheckedColor = Kanbu.TextDim))
                 Text("Remember For All Anime", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             }
-            KanbuTabs(if (extra.isEmpty()) listOf("Sites", "Debrid") else listOf("Sites", "Debrid", "More"), tab, { tab = it }, Modifier.fillMaxWidth())
+            // Shown order: Sites (other sources), Debrid, Paid (official streaming). Internal ids: 2, 1, 0.
+            val tabs = buildList {
+                if (extra.isNotEmpty()) add(2 to "Sites")
+                add(1 to "Debrid")
+                add(0 to "Paid")
+            }
+            KanbuTabs(tabs.map { it.second }, tabs.indexOfFirst { it.first == tab }.coerceAtLeast(0), { tab = tabs[it].first }, Modifier.fillMaxWidth())
             if (tab == 2) {
                 LazyColumn(
                     Modifier.fillMaxWidth().weight(1f, fill = false),
@@ -105,7 +114,7 @@ fun ServicePickerDialog(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items(extra, key = { it.name }) { s ->
-                        ServiceCard(s, recommended = s.name == current, badge = "Selected") { onPick(s, rememberAll) }
+                        ServiceCard(s, recommended = s.name == current, badge = "Selected", selected = s.name == current) { onPick(s, rememberAll) }
                     }
                 }
                 return@Column
@@ -135,7 +144,7 @@ fun ServicePickerDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 items(shown, key = { it.name + it.url }) { s ->
-                    ServiceCard(s, recommended = s.name == recommended) { onPick(s, rememberAll) }
+                    ServiceCard(s, recommended = s.name == recommended, selected = s.name == current) { onPick(s, rememberAll) }
                 }
             }
         }
@@ -162,12 +171,15 @@ private fun DebridTab(services: List<DebridService>, picked: DebridService?, onP
         }
         services.forEach { s ->
             Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(Kanbu.Card).clickable { onPick(s) }
+                Modifier.optionCard(selected = s == picked).clickable { onPick(s) }
                     .padding(horizontal = 14.dp, vertical = 14.dp),
             ) {
-                Text(s.label, color = Kanbu.Accent, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SiteLogo(siteLogo(s.domain))
+                    Text(s.label, color = if (s == picked) Color.White else Kanbu.Accent, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                }
                 Spacer(Modifier.height(4.dp))
-                Text("Finds each episode on Nyaa and plays it with your ${s.label} account", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                Text("Finds each episode on Nyaa and plays it with your ${s.label} account", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 if (s == picked) {
                     Spacer(Modifier.height(12.dp))
                     Text(
@@ -180,33 +192,53 @@ private fun DebridTab(services: List<DebridService>, picked: DebridService?, onP
     }
 }
 
+/** A picker card; the selected one sits in a blue container. */
+private fun Modifier.optionCard(selected: Boolean): Modifier {
+    val shape = RoundedCornerShape(4.dp)
+    val base = fillMaxWidth().clip(shape).background(Kanbu.Card)
+    return if (selected) base.background(Kanbu.Accent.copy(alpha = 0.28f)).border(2.dp, Kanbu.Accent, shape) else base
+}
+
 @Composable
-private fun ServiceCard(service: StreamLink, recommended: Boolean, badge: String = "Recommended", onClick: () -> Unit) {
+fun SiteLogo(url: String, background: Color? = null) {
+    Box(
+        Modifier.size(22.dp).clip(RoundedCornerShape(5.dp)).background(background ?: Kanbu.CardRaised),
+        contentAlignment = Alignment.Center,
+    ) { AsyncImage(url, null, modifier = Modifier.size(15.dp)) }
+    Spacer(Modifier.width(8.dp))
+}
+
+@Composable
+private fun ServiceCard(service: StreamLink, recommended: Boolean, badge: String = "Recommended", selected: Boolean = false, onClick: () -> Unit) {
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(Kanbu.Card).clickable(onClick = onClick)
+        Modifier.optionCard(selected).clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (service.icon != null) {
-                Box(
-                    Modifier.size(30.dp).clip(RoundedCornerShape(6.dp)).background(parseColor(service.color) ?: Kanbu.CardRaised),
-                    contentAlignment = Alignment.Center,
-                ) { AsyncImage(service.icon, null, modifier = Modifier.size(20.dp)) }
-                Spacer(Modifier.width(10.dp))
-            }
-            Text(service.name, color = Kanbu.Accent, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+            if (service.icon != null) SiteLogo(service.icon, parseColor(service.color))
+            Text(service.name, color = if (selected) Color.White else Kanbu.Accent, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         }
         service.notes?.let {
             Spacer(Modifier.height(4.dp))
-            Text(it, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Text(it, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         }
         service.language?.let {
             Spacer(Modifier.height(4.dp))
-            Text("Language: $it", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text("Language: $it", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
         }
-        Text(
+        if (service.features.isNotEmpty()) Row(
+            Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            service.features.forEach { f ->
+                Text(
+                    f, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Kanbu.CardRaised).padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
+        } else Text(
             Uri.parse(service.url).host?.removePrefix("www.") ?: service.url,
-            color = Kanbu.Accent.copy(alpha = 0.75f), fontSize = 15.sp, fontWeight = FontWeight.Medium,
+            color = Kanbu.Accent.copy(alpha = 0.75f), fontSize = 13.sp, fontWeight = FontWeight.Medium,
             modifier = Modifier.padding(top = 2.dp),
         )
         if (recommended) {

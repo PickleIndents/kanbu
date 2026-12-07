@@ -123,7 +123,7 @@ fun DebridScreen(onBack: () -> Unit, onSettings: () -> Unit, onPlay: (url: Strin
         }
         if (connected.size > 1) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                connected.forEach { s -> OutlineChip(s.label, { serviceName = s.name }, selected = s == service) }
+                connected.forEach { s -> OutlineChip(s.label, { serviceName = s.name }, selected = s == service, logo = com.ricky.kanbu.data.siteLogo(s.domain)) }
             }
         }
         val state = rememberLoad(service, reload) { app.debrid.client(service).items() }
@@ -298,6 +298,7 @@ fun DebridPanel() {
             val signedIn = s in connected
             val user = if (signedIn) rememberLoad(s, "user") { app.debrid.client(s).user() } else null
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                com.ricky.kanbu.ui.components.SiteLogo(com.ricky.kanbu.data.siteLogo(s.domain))
                 Column(Modifier.weight(1f)) {
                     Text(s.label, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     val sub = when (val l = user?.load) {

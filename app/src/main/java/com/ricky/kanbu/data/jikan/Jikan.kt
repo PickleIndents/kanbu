@@ -92,6 +92,8 @@ data class StreamLink(
     @SerialName("kanbu_notes") val notes: String? = null,
     @SerialName("kanbu_icon") val icon: String? = null,
     @SerialName("kanbu_color") val color: String? = null,
+    /** What a site's streams offer ("Soft subs", "1080p", "Dub"); set by Kanbu for the Sites tab, never parsed. */
+    @kotlinx.serialization.Transient val features: List<String> = emptyList(),
 )
 
 @Serializable

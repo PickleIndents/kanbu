@@ -86,6 +86,7 @@ class AppContainer(context: Context) {
     val episodes = com.ricky.kanbu.data.search.EpisodeSearch(context, http, json, debrid, auth)
     val aniSkip = com.ricky.kanbu.data.search.AniSkip(http, json)
     val animePahe = com.ricky.kanbu.data.search.AnimePahe(context, http, json)
+    val aniStream = com.ricky.kanbu.data.search.AniStream(context, catalog.anilist)
     val openSubtitles = com.ricky.kanbu.data.subs.OpenSubtitles(context, http, json)
     val updater = com.ricky.kanbu.data.update.AppUpdater(context, http, json)
     val blog = com.ricky.kanbu.data.blog.Blog(context, http, json)
