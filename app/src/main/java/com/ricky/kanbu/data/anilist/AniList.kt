@@ -112,6 +112,8 @@ data class AlMedia(
     val synonyms: List<String>? = null,
     val nextAiringEpisode: AlNextEpisode? = null,
     val startDate: AlFuzzyDate? = null,
+    /** Average episode length in minutes. */
+    val duration: Int? = null,
     val endDate: AlFuzzyDate? = null,
     val externalLinks: List<AlLink> = emptyList(),
     val characters: AlCharacters? = null,
@@ -419,7 +421,7 @@ class AniListApi(private val http: OkHttpClient, private val json: Json) {
 
     suspend fun anime(malId: Int): Anime {
         val query = """
-            query { Media(idMal: $malId, type: ANIME) { $listFields description(asHtml: false) genres
+            query { Media(idMal: $malId, type: ANIME) { $listFields description(asHtml: false) genres duration
               synonyms studios(isMain: true) { nodes { name } } externalLinks { site url type language notes icon color } bannerImage
               relations { edges { relationType node { idMal type format isAdult title { romaji english native } coverImage { large } } } }
               stats { scoreDistribution { score amount } } } }
@@ -694,6 +696,8 @@ internal fun AlMedia.toAnime(airingOverride: AlAiring? = null): Anime {
         "Ep ${n.episode} airs $day %02d:%02d".format(time.hour, time.minute)
     }
     return Anime(
+        // Same wording as Jikan's ("24 min per ep"), so the info row reads the same from either source.
+        duration = duration?.takeIf { it > 0 }?.let { m -> if (m >= 60) "${m / 60} hr ${m % 60} min per ep".replace(" 0 min", "") else "$m min per ep" },
         malId = idMal ?: 0,
         title = title.romaji ?: title.english ?: "",
         titleEnglish = title.english,

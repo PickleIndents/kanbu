@@ -36,7 +36,12 @@ fun UpdateNotice() {
     val context = LocalContext.current
     val updater = remember { context.appContainer().updater }
     var update by remember { mutableStateOf<AppUpdate?>(null) }
-    LaunchedEffect(Unit) { update = updater.check(minIntervalMs = com.ricky.kanbu.data.update.AppUpdater.LAUNCH_INTERVAL_MS) }
+    // Once per app start (not again on a screen rotation), with no time limit: a release that came out minutes ago still shows.
+    LaunchedEffect(Unit) {
+        if (com.ricky.kanbu.data.update.AppUpdater.checkedThisLaunch) return@LaunchedEffect
+        com.ricky.kanbu.data.update.AppUpdater.checkedThisLaunch = true
+        update = updater.check(minIntervalMs = 0)
+    }
     update?.let { UpdateDialog(it, onClose = { update = null }) }
 }
 

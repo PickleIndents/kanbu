@@ -2,6 +2,7 @@
 
 package com.ricky.kanbu.ui.screens
 
+import androidx.compose.material.icons.automirrored.filled.Chat
 import com.ricky.kanbu.ui.components.swipeTabs
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.material3.CircularProgressIndicator
@@ -440,23 +441,21 @@ private fun DetailContent(
                         }
                     }
                     item {
-                        SectionCard("Info", horizontalMargin = 7.dp) {
-                            val facts = listOfNotNull(
-                                anime.type,
-                                anime.episodes?.let { "$it episodes" },
-                                anime.status,
-                                anime.season?.let { s -> "${s.replaceFirstChar { it.uppercase() }} ${anime.year ?: ""}".trim() },
-                            ).joinToString(" · ")
-                            if (facts.isNotBlank()) Text(facts, color = Kanbu.Text, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 12.dp))
-                            anime.broadcast?.string?.takeIf { anime.airing }?.let {
-                                Text(it, color = Kanbu.Accent, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
-                            }
-                            Spacer(Modifier.height(14.dp))
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                                PillButton("Discuss", Icons.Filled.Forum, Color(0xFFFF4500)) {
+                        // Where to talk about the show; its details (type, episodes, length…) are in More Info.
+                        SectionCard("Discussion", horizontalMargin = 7.dp) {
+                            FlowRow(
+                                Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                PillButton("Reddit", Icons.Filled.Forum, Color(0xFFFF4500), logo = com.ricky.kanbu.data.siteLogo("reddit.com")) {
                                     open("https://www.reddit.com/r/anime/search/?q=${Uri.encode(anime.title)}&restrict_sr=1")
                                 }
-                                PillButton("MyAnimeList", Icons.AutoMirrored.Filled.OpenInNew, Color(0xFF2E51A2)) { open(malUrl) }
+                                // Discord's server directory, searched for the show: its fan and watch-along servers.
+                                PillButton("Discord", Icons.AutoMirrored.Filled.Chat, Color(0xFF5865F2), logo = com.ricky.kanbu.data.siteLogo("discord.com")) {
+                                    open("https://discord.com/servers?query=${Uri.encode(anime.titleEnglish ?: anime.title)}")
+                                }
+                                PillButton("MAL", Icons.AutoMirrored.Filled.OpenInNew, Color(0xFF2E51A2), logo = com.ricky.kanbu.data.siteLogo("myanimelist.net")) { open(malUrl) }
                             }
                         }
                     }
@@ -694,6 +693,7 @@ private fun infoRows(anime: Anime): List<Pair<String, String>> = listOfNotNull(
     anime.titleNative?.let { "Japanese" to it },
     anime.type?.let { "Type" to it },
     anime.episodes?.let { "Episodes" to it.toString() },
+    anime.duration?.takeIf { it.isNotBlank() && !it.startsWith("Unknown") }?.let { "Ep. Duration" to it.replace(" per ep", "").replace(".", "") },
     anime.status?.let { "Status" to it },
     anime.season?.let { "Season" to "${it.replaceFirstChar { c -> c.uppercase() }} ${anime.year ?: ""}".trim() },
     anime.studios.takeIf { it.isNotEmpty() }?.let { (if (it.size == 1) "Studio" else "Studios") to it.joinToString(", ") { s -> s.name } },
@@ -818,7 +818,8 @@ private fun RoundButton(icon: androidx.compose.ui.graphics.vector.ImageVector, d
 }
 
 @Composable
-private fun PillButton(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, iconColor: Color, onClick: () -> Unit) {
+/** [logo] (the site's own icon) shows in place of [icon] once it loads. */
+private fun PillButton(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, iconColor: Color, logo: String? = null, onClick: () -> Unit) {
     OutlinedButton(
         onClick = onClick,
         shape = RoundedCornerShape(4.dp),
@@ -827,8 +828,12 @@ private fun PillButton(text: String, icon: androidx.compose.ui.graphics.vector.I
         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
         modifier = Modifier.height(38.dp),
     ) {
-        Box(Modifier.size(26.dp).clip(CircleShape).background(iconColor), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = Color.White, modifier = Modifier.size(15.dp))
+        if (logo != null) {
+            AsyncImage(logo, null, modifier = Modifier.size(24.dp).clip(RoundedCornerShape(5.dp)))
+        } else {
+            Box(Modifier.size(26.dp).clip(CircleShape).background(iconColor), contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = Color.White, modifier = Modifier.size(15.dp))
+            }
         }
         Spacer(Modifier.width(8.dp))
         Text(text, fontWeight = FontWeight.Bold, fontSize = 15.sp)

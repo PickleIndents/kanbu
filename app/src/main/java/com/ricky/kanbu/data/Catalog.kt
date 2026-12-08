@@ -43,7 +43,7 @@ class Catalog(
         cached("search/${query.trim().lowercase()}", ApiCache.HOUR) { first(al { anilist.search(query) }, jk { jikan.search(query) }, ml { mal.search(query) }) }
     /** AniList's live feed of list updates (not cached: it's a feed). */
     suspend fun globalActivity(page: Int = 1): List<com.ricky.kanbu.data.anilist.ActivityItem> = anilist.globalActivity(page)
-    suspend fun anime(id: Int): Anime = cached("anime/$id", ApiCache.DAY) { first(al { anilist.anime(id) }, jk { jikan.anime(id) }, ml { mal.anime(id) }) }
+    suspend fun anime(id: Int): Anime = cached("anime-v2/$id", ApiCache.DAY) { first(al { anilist.anime(id) }, jk { jikan.anime(id) }, ml { mal.anime(id) }) }
     /**
      * A character's page from AniList. [characterId] is Kanbu's ID (AniList ID + offset, or a MAL ID that
      * is looked up on AniList by [name] within the anime [animeId]).

@@ -126,8 +126,8 @@ class AppUpdater(context: Context, private val http: OkHttpClient, private val j
         private const val KEY_LAST_CHECK = "last_check"
         private const val KEY_SKIPPED = "skipped_tag"
         private const val CHECK_INTERVAL_MS = 12L * 60 * 60 * 1000
-        /** On app launch: every launch, but not again within this (screen rotations, quick reopenings). */
-        const val LAUNCH_INTERVAL_MS = 10L * 60 * 1000
+        /** Set after the startup check, so it runs once per app start (the process), not on every screen rotation. */
+        @Volatile var checkedThisLaunch = false
 
         /** "v0.6.10" vs "0.6.9": compares each number, so 10 beats 9. */
         fun isNewer(remote: String, local: String): Boolean {
