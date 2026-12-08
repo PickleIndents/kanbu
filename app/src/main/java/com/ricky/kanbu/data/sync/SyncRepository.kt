@@ -125,9 +125,15 @@ class SyncRepository(
         if (lastSyncAt != 0L && now - lastSyncAt > TOMBSTONE_MS) cursor = 0
 
         // Push in chunks the server accepts.
-        val pendingNotes = notes.pending()
+        val (summaries, pendingNotes) = notes.pending().partition { it.episode == 0 }
         val pendingFavorites = favorites.pending()
         val items: List<Any> = pendingNotes + pendingFavorites
+        // Summary notes (episode 0) go on their own: if the server refuses them they stay on this device and wait,
+        // without holding up every other note.
+        for (chunk in summaries.chunked(MAX_PUSH)) {
+            runCatching { api.push(t, chunk.map { it.toWire() }, emptyList()) }
+                .onSuccess { chunk.forEach { notes.markSynced(it.animeId, it.episode, it.updatedAt) } }
+        }
         for (chunk in items.chunked(MAX_PUSH)) {
             val chunkNotes = chunk.filterIsInstance<EpisodeNote>()
             val chunkFavorites = chunk.filterIsInstance<FavoriteCharacter>()

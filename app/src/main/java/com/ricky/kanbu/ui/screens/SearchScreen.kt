@@ -1,7 +1,13 @@
-@file:OptIn(ExperimentalLayoutApi::class)
+@file:OptIn(ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 
 package com.ricky.kanbu.ui.screens
 
+import androidx.compose.foundation.combinedClickable
+import com.ricky.kanbu.ui.components.MenuTarget
+import com.ricky.kanbu.ui.components.AnimeMenuKind
+import com.ricky.kanbu.ui.components.rememberAnimeMenu
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.material3.OutlinedTextField
 import com.ricky.kanbu.ui.components.TitleInfoButton
 import com.ricky.kanbu.ui.components.shown
 import com.ricky.kanbu.data.titles
@@ -120,31 +126,8 @@ enum class SearchMode(val label: String, val route: String) {
 }
 
 @Composable
-fun SearchChooserDialog(onPick: (SearchMode) -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = Kanbu.Card,
-        shape = RoundedCornerShape(4.dp),
-        title = { Text("How do you want to explore Anime?", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold, lineHeight = 26.sp) },
-        text = {
-            Column {
-                SearchMode.entries.forEach { mode ->
-                    Text(
-                        mode.label,
-                        color = Color.White,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.fillMaxWidth().clickable { onPick(mode) }.padding(vertical = 14.dp),
-                    )
-                }
-            }
-        },
-        confirmButton = {},
-    )
-}
-
-@Composable
 fun SearchScreen(onOpenAnime: (Int) -> Unit, onBack: () -> Unit = {}, onOpenGenre: (String) -> Unit = {}, initialQuery: String = "") {
+    val animeMenu = rememberAnimeMenu(AnimeMenuKind.BROWSE, onOpenAnime)
     val context = LocalContext.current
     val app = remember { context.appContainer() }
     val scope = rememberCoroutineScope()
@@ -217,6 +200,7 @@ fun SearchScreen(onOpenAnime: (Int) -> Unit, onBack: () -> Unit = {}, onOpenGenr
                                     }
                                 },
                                 onInfo = { onOpenAnime(anime.malId) },
+                                onLongClick = anime.titles().shown().let { t -> { animeMenu(MenuTarget(anime.malId, t, anime)) } },
                             )
                         }
                     }
@@ -229,7 +213,7 @@ fun SearchScreen(onOpenAnime: (Int) -> Unit, onBack: () -> Unit = {}, onOpenGenr
 @Composable
 private fun FilledPill(text: String, icon: ImageVector? = null, onClick: () -> Unit) {
     Row(
-        Modifier.height(34.dp).clip(RoundedCornerShape(4.dp)).background(Kanbu.Primary).clickable(onClick = onClick)
+        Modifier.height(34.dp).clip(RoundedCornerShape(4.dp)).border(2.dp, Kanbu.Accent, RoundedCornerShape(4.dp)).clickable(onClick = onClick)
             .padding(horizontal = if (icon != null) 10.dp else 18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -241,9 +225,9 @@ private fun FilledPill(text: String, icon: ImageVector? = null, onClick: () -> U
 }
 
 @Composable
-private fun SearchResultRow(anime: Anime, entry: LibraryEntry?, onAdd: () -> Unit, onInfo: () -> Unit) {
+private fun SearchResultRow(anime: Anime, entry: LibraryEntry?, onAdd: () -> Unit, onInfo: () -> Unit, onLongClick: (() -> Unit)? = null) {
     Column(Modifier.padding(vertical = 5.dp).fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(Kanbu.Card)) {
-        Row(Modifier.fillMaxWidth().clickable(onClick = onInfo).padding(5.dp)) {
+        Row(Modifier.fillMaxWidth().combinedClickable(onClick = onInfo, onLongClick = onLongClick).padding(5.dp)) {
             AsyncImage(
                 anime.imageUrl, null, contentScale = ContentScale.Crop,
                 modifier = Modifier.size(90.dp, 120.dp).clip(RoundedCornerShape(2.dp)).background(Kanbu.CardRaised),
@@ -357,7 +341,7 @@ private fun FilterSheet(filter: SearchFilter, open: Boolean, onToggle: () -> Uni
                 }
                 FilterGroup("Genres", scroll = false) {
                     GENRES.forEach { g ->
-                        FilterChip(g, g in filter.genres) { onChange(filter.copy(genres = if (g in filter.genres) filter.genres - g else filter.genres + g)) }
+                        FilterChip(g, g in filter.genres, outlineOnly = true) { onChange(filter.copy(genres = if (g in filter.genres) filter.genres - g else filter.genres + g)) }
                     }
                 }
                 FilterGroup("Demographic") {
@@ -399,8 +383,13 @@ private fun FilterGroup(title: String, scroll: Boolean = true, content: @Composa
 }
 
 @Composable
-private fun FilterChip(text: String, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
-    val border = if (enabled) Kanbu.Accent else Kanbu.NavInactive
+/** [outlineOnly] (genres): never filled; selected is a blue outline, unselected a grey one. */
+private fun FilterChip(text: String, selected: Boolean, enabled: Boolean = true, outlineOnly: Boolean = false, onClick: () -> Unit) {
+    val border = when {
+        !enabled -> Kanbu.NavInactive
+        outlineOnly && !selected -> Kanbu.TextDim.copy(alpha = 0.5f)
+        else -> Kanbu.Accent
+    }
     Text(
         text,
         color = if (enabled) Color.White else Kanbu.NavInactive,
@@ -409,7 +398,7 @@ private fun FilterChip(text: String, selected: Boolean, enabled: Boolean = true,
         modifier = Modifier
             .height(32.dp)
             .clip(RoundedCornerShape(4.dp))
-            .background(if (selected) Kanbu.Accent else Color.Transparent)
+            .background(if (selected && !outlineOnly) Kanbu.Accent else Color.Transparent)
             .border(2.dp, border, RoundedCornerShape(4.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 5.dp),
@@ -425,19 +414,30 @@ private fun seasonOf(date: LocalDate) = Season(
     date.year,
 )
 
-/** Next season, the current one, then 15 seasons back. */
+private val SEASON_NAMES = listOf("WINTER", "SPRING", "SUMMER", "FALL")
+
+/** Next season, the current one, then every season back to FIRST_SEASON_YEAR (newest first). */
 private fun seasonChoices(): List<Season> {
-    val now = LocalDate.now().withDayOfMonth(1)
-    return (-1..15).map { seasonOf(now.minusMonths(it * 3L)) }
+    val next = seasonOf(LocalDate.now().plusMonths(3))
+    val nextKey = next.year * 4 + SEASON_NAMES.indexOf(next.name)
+    return (next.year downTo FIRST_SEASON_YEAR).flatMap { y -> SEASON_NAMES.reversed().map { Season(it, y) } }
+        .filter { it.year * 4 + SEASON_NAMES.indexOf(it.name) <= nextKey }
 }
 
+/** AniList has seasonal listings from about 1940; next year is in for announced shows. */
+private const val FIRST_SEASON_YEAR = 1940
+
 @Composable
-fun SeasonalScreen(onBack: () -> Unit, onOpenAnime: (Int) -> Unit) {
+fun SeasonalScreen(onBack: () -> Unit, onOpenAnime: (Int) -> Unit) = SeasonalContent(onOpenAnime, onBack = onBack)
+
+/** The Seasonal page; inside Discover's tab ([onBack] null) it has no top bar and the genre filter sits by the season menu. */
+@Composable
+fun SeasonalContent(onOpenAnime: (Int) -> Unit, onBack: (() -> Unit)? = null) {
     val context = LocalContext.current
     val app = remember { context.appContainer() }
     val library by app.library.observeAll().collectAsState(initial = emptyList())
-    val choices = remember { seasonChoices() }
     val current = remember { seasonOf(LocalDate.now()) }
+    val seasons = remember { seasonChoices() }
     var season by remember { mutableStateOf(current) }
     var genres by remember { mutableStateOf(emptySet<String>()) }
     var menu by remember { mutableStateOf(false) }
@@ -445,18 +445,37 @@ fun SeasonalScreen(onBack: () -> Unit, onOpenAnime: (Int) -> Unit) {
     val state = rememberLoad(season, genres) { app.catalog.seasonal(season.name, season.year, genres).distinctBy { it.malId } }
 
     Column(Modifier.fillMaxSize()) {
-        KanbuTopBar("Seasonal", onBack = onBack) {
+        if (onBack != null) KanbuTopBar("Seasonal", onBack = onBack) {
             ToolbarTextAction(if (genres.isEmpty()) "Filter Genres" else "Genres (${genres.size})") { genreDialog = true }
         }
+        // One menu of seasons ("Fall 2026", "Summer 2026"…) from next season back to FIRST_SEASON_YEAR, with a search box.
         Box(Modifier.fillMaxWidth().background(Kanbu.Card)) {
             Row(Modifier.clickable { menu = true }.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(if (season == current) "Current Season" else season.label, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
                 Icon(Icons.Filled.ArrowDropDown, null, tint = Color.White)
             }
-            DropdownMenu(menu, onDismissRequest = { menu = false }, containerColor = Kanbu.Card) {
-                DropdownMenuItem(text = { Text("Current Season", color = Color.White, fontWeight = FontWeight.Medium) }, onClick = { season = current; menu = false })
-                choices.filter { it != current }.forEach { s ->
-                    DropdownMenuItem(text = { Text(s.label, color = Color.White, fontWeight = FontWeight.Medium) }, onClick = { season = s; menu = false })
+            if (onBack == null) Text(
+                if (genres.isEmpty()) "Filter Genres" else "Genres (${genres.size})", color = Kanbu.Accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.align(Alignment.CenterEnd).clickable { genreDialog = true }.padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+            var query by remember(menu) { mutableStateOf("") }
+            val shown = seasons.filter { query.isBlank() || query.trim().split(" ").all { w -> it.label.contains(w, ignoreCase = true) } }
+            DropdownMenu(menu, onDismissRequest = { menu = false }, containerColor = Kanbu.Card, modifier = Modifier.heightIn(max = 460.dp)) {
+                // Type a year or season ("2016", "fall 2016"); Search picks the first match.
+                com.ricky.kanbu.ui.components.KanbuSearchField(
+                    value = query,
+                    onValueChange = { query = it.take(20) },
+                    placeholder = "Search year or season",
+                    onSearch = { shown.firstOrNull()?.let { season = it; menu = false } },
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp).width(240.dp),
+                )
+                if (query.isBlank()) DropdownMenuItem(text = { Text("Current Season", color = Kanbu.Accent, fontWeight = FontWeight.SemiBold) }, onClick = { season = current; menu = false })
+                if (shown.isEmpty()) Text("No season matches", color = Kanbu.TextDim, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+                shown.forEach { s ->
+                    DropdownMenuItem(
+                        text = { Text(s.label, color = if (s == season) Kanbu.Accent else Color.White, fontWeight = FontWeight.Medium) },
+                        onClick = { season = s; menu = false },
+                    )
                 }
             }
         }
@@ -506,6 +525,7 @@ private data class RecPick(val ref: AnimeRef, val votes: Int, val because: Strin
 
 @Composable
 fun RecommendationsScreen(onBack: () -> Unit, onOpenAnime: (Int) -> Unit, onSettings: () -> Unit) {
+    val animeMenu = rememberAnimeMenu(AnimeMenuKind.BROWSE, onOpenAnime)
     val context = LocalContext.current
     val app = remember { context.appContainer() }
     val library by app.library.observeAll().collectAsState(initial = emptyList())
@@ -551,6 +571,8 @@ fun RecommendationsScreen(onBack: () -> Unit, onOpenAnime: (Int) -> Unit, onSett
                             title = p.ref.titles().shown(),
                             imageUrl = p.ref.imageUrl,
                             onClick = { onOpenAnime(p.ref.malId) },
+                            onLongClick = p.ref.titles().shown().let { t -> { animeMenu(MenuTarget(p.ref.malId, t)) } },
+                            type = p.ref.type,
                             width = null,
                             badge = if (p.votes > 1) CardBadge("×${p.votes}", Kanbu.Primary) else null,
                             footer = "Like ${p.because}",
@@ -590,6 +612,7 @@ fun LocalSearchScreen(
     startSearching: Boolean = false,
     onGlobalSearch: (String) -> Unit = {},
 ) {
+    val animeMenu = rememberAnimeMenu(AnimeMenuKind.LIBRARY, onOpenAnime)
     val context = LocalContext.current
     val app = remember { context.appContainer() }
     val library by app.library.observeAll().collectAsState(initial = emptyList())
@@ -610,23 +633,18 @@ fun LocalSearchScreen(
         if (searching) {
             Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { if (startSearching) onBack() else { searching = false; text = ""; submitted = "" } }, modifier = Modifier.size(52.dp)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Close search", tint = Kanbu.Accent) }
-                TextField(
-                    value = text, onValueChange = { text = it }, singleLine = true,
-                    // A hardware keyboard's Enter searches too (and doesn't fall through to the back button).
-                    modifier = Modifier.weight(1f).focusRequester(focus).onPreviewKeyEvent { e ->
+                // Same search bar as the rest of the app; a hardware keyboard's Enter searches too.
+                com.ricky.kanbu.ui.components.KanbuSearchField(
+                    value = text, onValueChange = { text = it },
+                    placeholder = "Search your list",
+                    onSearch = { submitted = text.trim(); keyboardFocus.clearFocus() },
+                    modifier = Modifier.weight(1f).padding(end = 10.dp),
+                    fieldModifier = Modifier.focusRequester(focus).onPreviewKeyEvent { e ->
                         if (e.key == Key.Enter || e.key == Key.NumPadEnter) {
                             if (e.type == KeyEventType.KeyUp) { submitted = text.trim(); keyboardFocus.clearFocus() }
                             true
                         } else false
                     },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { submitted = text.trim(); keyboardFocus.clearFocus() }),
-                    placeholder = { Text("Search", color = Kanbu.TextDim, fontSize = 20.sp, fontWeight = FontWeight.Medium) },
-                    textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Medium),
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
-                        focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, cursorColor = Kanbu.Accent,
-                    ),
                 )
             }
         } else {
@@ -711,11 +729,12 @@ fun LocalSearchScreen(
                     title = e.titles().shown(),
                     imageUrl = e.imageUrl,
                     onClick = { onOpenAnime(e.animeId) },
+                    onLongClick = e.titles().shown().let { t -> { animeMenu(MenuTarget(e.animeId, t)) } },
                     width = null,
-                    badge = e.type?.let { CardBadge(it) },
+                    type = e.type,
                     bottomBadge = CardBadge(s.label, Kanbu.statusColor(s)),
                     score = e.score.takeIf { it > 0 }?.toString(),
-                    footer = "${e.watched}/${e.totalEpisodes?.takeIf { it > 0 } ?: "?"}",
+                    footer = com.ricky.kanbu.ui.components.episodeFooter(e.watched, e.totalEpisodes),
                 )
             }
         }
@@ -737,7 +756,9 @@ private fun ChevronPill(text: String, onClick: () -> Unit) {
 @Composable
 private fun GenreCell(text: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Box(
-        modifier.height(40.dp).clip(RoundedCornerShape(4.dp)).background(if (selected) Kanbu.Primary else Kanbu.CardRaised).clickable(onClick = onClick),
+        modifier.height(40.dp).clip(RoundedCornerShape(4.dp))
+            .border(if (selected) 2.dp else 1.dp, if (selected) Kanbu.Accent else Kanbu.TextDim.copy(alpha = 0.5f), RoundedCornerShape(4.dp))
+            .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Text(text, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp))

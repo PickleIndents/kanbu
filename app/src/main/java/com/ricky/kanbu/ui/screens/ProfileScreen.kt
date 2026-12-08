@@ -1,5 +1,7 @@
 package com.ricky.kanbu.ui.screens
 
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.border
 import com.ricky.kanbu.ui.components.KanbuToggle
 import com.ricky.kanbu.data.TitleLanguage
 import androidx.compose.foundation.clickable
@@ -84,6 +86,7 @@ fun ProfileScreen(onBack: () -> Unit = {}) {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         KanbuTopBar("Settings", onBack = onBack)
+        TitlesPanel()
 
         Panel {
             Text("MyAnimeList", style = MaterialTheme.typography.titleMedium, color = Color.White)
@@ -149,7 +152,6 @@ fun ProfileScreen(onBack: () -> Unit = {}) {
         AniListPanel()
         if (loggedIn) CloudSyncPanel()
         AppearancePanel()
-        TitlesPanel()
         NotificationsPanel()
         DebridPanel()
         StoragePanel()
@@ -170,22 +172,12 @@ fun ProfileScreen(onBack: () -> Unit = {}) {
             Text("$episodes episodes watched", color = Kanbu.TextDim, fontSize = 13.sp)
         }
 
-        Panel {
-            Text("About", style = MaterialTheme.typography.titleMedium, color = Color.White)
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "Kanbu ${BuildConfig.VERSION_NAME}. Anime data from AniList, with Jikan and MyAnimeList as backups; your list syncs with MyAnimeList. " +
-                    "Look inspired by AnYme; notes and favourites inspired by its Kanon server.",
-                color = Kanbu.TextDim, fontSize = 13.sp,
-            )
-            CheckForUpdatesButton()
-        }
         Spacer(Modifier.height(16.dp))
     }
 }
 
 @Composable
-private fun CheckForUpdatesButton() {
+internal fun CheckForUpdatesButton() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val updater = androidx.compose.runtime.remember { context.appContainer().updater }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -335,7 +327,23 @@ private fun AppearancePanel() {
     val context = LocalContext.current
     val app = remember { context.appContainer() }
     val oled by app.settings.oledTheme.collectAsState()
+    val listView by app.settings.listView.collectAsState()
     Panel {
+        Text("Collection layout", style = MaterialTheme.typography.titleMedium, color = Color.White)
+        Text("How anime show on Home, Discover lists, search and other collection pages", color = Kanbu.TextDim, fontSize = 13.sp)
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(false to "Grid", true to "List").forEach { (list, label) ->
+                val on = list == listView
+                Text(
+                    label, color = if (on) Color.White else Kanbu.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(6.dp))
+                        .background(if (on) Kanbu.Accent.copy(alpha = 0.3f) else Kanbu.CardRaised)
+                        .border(if (on) 2.dp else 0.dp, if (on) Kanbu.Accent else Color.Transparent, RoundedCornerShape(6.dp))
+                        .clickable { app.settings.setListView(list) }
+                        .padding(vertical = 10.dp),
+                )
+            }
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("OLED theme", style = MaterialTheme.typography.titleMedium, color = Color.White)
@@ -355,25 +363,25 @@ private fun TitlesPanel() {
     val app = remember { context.appContainer() }
     val current by app.settings.titleLanguage.collectAsState()
     Panel {
-        Text("Titles", style = MaterialTheme.typography.titleMedium, color = Color.White)
+        Text("Title Language", style = MaterialTheme.typography.titleMedium, color = Color.White)
         Text("Shown everywhere in the app. Tap ▼ next to a title to see and copy the others.", color = Kanbu.TextDim, fontSize = 13.sp)
         Spacer(Modifier.height(6.dp))
-        TitleLanguage.entries.forEach { lang ->
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).clickable { app.settings.setTitleLanguage(lang) }.padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RadioButton(
-                    selected = lang == current,
-                    onClick = { app.settings.setTitleLanguage(lang) },
-                    colors = RadioButtonDefaults.colors(selectedColor = Kanbu.Accent, unselectedColor = Kanbu.TextDim),
+        // Switcher: one tap picks the language; the example under it shows what titles will look like.
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TitleLanguage.entries.forEach { lang ->
+                val on = lang == current
+                Text(
+                    lang.label, color = if (on) Color.White else Kanbu.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center, maxLines = 1,
+                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(6.dp))
+                        .background(if (on) Kanbu.Accent.copy(alpha = 0.3f) else Kanbu.CardRaised)
+                        .border(if (on) 2.dp else 0.dp, if (on) Kanbu.Accent else Color.Transparent, RoundedCornerShape(6.dp))
+                        .clickable { app.settings.setTitleLanguage(lang) }
+                        .padding(vertical = 10.dp),
                 )
-                Column {
-                    Text(lang.label, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    Text(lang.example, color = Kanbu.TextDim, fontSize = 13.sp)
-                }
             }
         }
+        Text(current.example, color = Kanbu.TextDim, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
         Text(
             "If a show has no English or Japanese title, its romaji title is shown.",
             color = Kanbu.TextDim, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp),

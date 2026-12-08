@@ -1,11 +1,14 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 
 package com.ricky.kanbu.ui.components
 
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +37,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Star
+import com.ricky.kanbu.appContainer
+import androidx.compose.runtime.collectAsState
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -60,6 +65,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -246,6 +252,7 @@ fun SectionCard(
     link: String? = null,
     onLink: () -> Unit = {},
     horizontalMargin: Dp = 12.dp,
+    titleSize: TextUnit = 22.sp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
@@ -257,7 +264,7 @@ fun SectionCard(
             .padding(bottom = 12.dp),
     ) {
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.weight(1f))
+            Text(title, fontSize = titleSize, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.weight(1f))
             if (link != null) LinkText(link, onLink)
         }
         content()
@@ -312,24 +319,40 @@ fun CoverCard(
     score: String? = null,
     footer: String? = null,
     favorite: Boolean = false,
+    /** The anime's format ("TV", "Movie", "OVA"…), shown in the top-right corner. */
+    type: String? = null,
+    /** Long press: the card's action menu (see rememberAnimeMenu). In list view the ⋮ button opens it too. */
+    onLongClick: (() -> Unit)? = null,
+    /** List view only: "2026-01-11 - 2026-03-29" under the title. */
+    dates: String? = null,
+    /** List view only: replaces [footer] (e.g. "3/7/12" without the percentage, which the bar shows). */
+    listFooter: String? = null,
+    /** List view only: 0..1 for the bar along the bottom. */
+    progress: Float? = null,
 ) {
+    if (width == null && LocalListView.current) {
+        CoverListRow(title, imageUrl, onClick, onLongClick, modifier, badge, bottomBadge, score, listFooter ?: footer, favorite, type, dates, progress)
+        return
+    }
+    // On collection pages (no fixed width) each card sits in its own box with its title and details.
+    val boxed = width == null
+    val textPad = if (boxed) 7.dp else 3.dp
     Column(
         (if (width != null) modifier.width(width) else modifier.fillMaxWidth())
-            .clip(RoundedCornerShape(4.dp))
-            .clickable(onClick = onClick),
+            .clip(RoundedCornerShape(if (boxed) CARD_CORNER else 4.dp))
+            .then(if (boxed) Modifier.background(Kanbu.Card) else Modifier)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(bottom = if (boxed) 7.dp else 0.dp),
     ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(105f / 165f).clip(RoundedCornerShape(4.dp)).background(Kanbu.CardRaised)) {
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(105f / 165f)
+                .clip(if (boxed) RoundedCornerShape(topStart = CARD_CORNER, topEnd = CARD_CORNER) else RoundedCornerShape(4.dp))
+                .background(Kanbu.CardRaised),
+        ) {
             AsyncImage(imageUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            if (badge != null) {
-                Text(
-                    badge.text,
-                    color = Color.White,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(3.dp)
-                        .clip(RoundedCornerShape(6.dp)).background(badge.color)
-                        .padding(horizontal = 7.dp, vertical = 3.dp),
-                )
+            Column(Modifier.align(Alignment.TopEnd).padding(3.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                type?.let { CardPill(CardBadge(it), 13.sp) }
+                badge?.takeIf { it.text != type }?.let { CardPill(it, 13.sp) }
             }
             if (bottomBadge != null) {
                 Text(
@@ -348,30 +371,120 @@ fun CoverCard(
         }
         Text(
             title,
-            fontSize = 14.sp,
+            fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
             color = Color.White,
             maxLines = 2,
             minLines = 2,
-            lineHeight = 18.sp,
+            lineHeight = 16.sp,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 3.dp, end = 3.dp, top = 6.dp),
+            modifier = Modifier.padding(start = textPad, end = textPad, top = 5.dp),
         )
         if (score != null || footer != null) {
-            Row(Modifier.padding(start = 3.dp, top = 4.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (score != null) {
-                    Icon(Icons.Filled.Star, null, tint = Color.White, modifier = Modifier.size(13.dp))
-                    Spacer(Modifier.width(3.dp))
-                    Text(score, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Row(Modifier.padding(start = textPad, end = textPad, top = 1.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                ScoreAndFooter(score, footer)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CardPill(badge: CardBadge, size: androidx.compose.ui.unit.TextUnit) {
+    Text(
+        badge.text, color = Color.White, fontSize = size, fontWeight = FontWeight.Bold, maxLines = 1,
+        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(badge.color).padding(horizontal = 7.dp, vertical = 3.dp),
+    )
+}
+
+@Composable
+private fun ScoreAndFooter(score: String?, footer: String?) {
+    if (score != null) {
+        Icon(Icons.Filled.Star, null, tint = Color.White, modifier = Modifier.size(12.dp))
+        Spacer(Modifier.width(3.dp))
+        Text(score, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+    }
+    if (footer != null) {
+        if (score != null) Spacer(Modifier.width(7.dp))
+        Text(footer, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/**
+ * [CoverCard] in list view: the cover down the left, then the title (with a ⋮ menu), the air dates,
+ * the episode count with badges on the right, and a progress bar along the bottom.
+ */
+@Composable
+private fun CoverListRow(
+    title: String, imageUrl: String?, onClick: () -> Unit, onLongClick: (() -> Unit)?, modifier: Modifier,
+    badge: CardBadge?, bottomBadge: CardBadge?, score: String?, footer: String?, favorite: Boolean, type: String?,
+    dates: String?, progress: Float?,
+) {
+    Row(
+        modifier.fillMaxWidth().height(152.dp).clip(RoundedCornerShape(CARD_CORNER)).background(Kanbu.Card)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+    ) {
+        Box(Modifier.width(104.dp).fillMaxHeight().background(Kanbu.CardRaised)) {
+            AsyncImage(imageUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            if (favorite) OutlinedHeart(Modifier.align(Alignment.TopStart).padding(4.dp).size(18.dp), "Favorite")
+        }
+        Column(Modifier.weight(1f).fillMaxHeight().padding(start = 14.dp, top = 10.dp, bottom = 12.dp)) {
+            Row(verticalAlignment = Alignment.Top) {
+                Text(
+                    title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(top = 2.dp, end = if (onLongClick == null) 12.dp else 0.dp),
+                )
+                if (onLongClick != null) {
+                    Icon(
+                        Icons.Filled.MoreVert, "More", tint = Kanbu.Text,
+                        modifier = Modifier.size(36.dp, 28.dp).clip(RoundedCornerShape(6.dp)).clickable(onClick = onLongClick).padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
                 }
-                if (footer != null) {
-                    if (score != null) Spacer(Modifier.width(8.dp))
-                    Text(footer, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+            if (dates != null) Text(dates, color = Kanbu.Text, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
+            Spacer(Modifier.weight(1f))
+            Row(Modifier.padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (footer != null) Text(footer, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                if (score != null) {
+                    Spacer(Modifier.width(10.dp))
+                    Icon(Icons.Filled.Star, null, tint = Color.White, modifier = Modifier.size(13.dp))
+                    Spacer(Modifier.width(2.dp))
+                    Text(score, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                }
+                Spacer(Modifier.weight(1f))
+                val pills = listOfNotNull(type?.let { CardBadge(it) }, badge?.takeIf { it.text != type }, bottomBadge)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { pills.forEach { CardPill(it.copy(text = it.text.uppercase()), 12.sp) } }
+            }
+            if (progress != null) {
+                Box(Modifier.padding(top = 8.dp, end = 12.dp).fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Kanbu.CardRaised)) {
+                    Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxHeight().background(Kanbu.Accent))
                 }
             }
         }
     }
 }
+
+/** "2026-01-11", or "2026-01" / "2026" when that's all that's known; "???" when nothing is. */
+fun formatYmd(ymd: Int?): String {
+    val v = ymd ?: return "???"
+    val y = v / 10000; val m = (v / 100) % 100; val d = v % 100
+    return when {
+        m == 0 -> "$y"
+        d == 0 -> "%d-%02d".format(y, m)
+        else -> "%d-%02d-%02d".format(y, m, d)
+    }
+}
+
+/** "3/12 · 25%" for a list card; the percentage only when the episode total is known. */
+fun episodeFooter(watched: Int, total: Int?): String {
+    val t = total?.takeIf { it > 0 } ?: return "$watched/?"
+    return "$watched/$t · ${(watched.coerceIn(0, t) * 100) / t}%"
+}
+
+/** Anime card boxes are almost square: just enough rounding to soften the corners. */
+private val CARD_CORNER = 2.dp
+
+/** True inside a [CardGrid] that's showing the list view. */
+val LocalListView = staticCompositionLocalOf { false }
 
 @Composable
 fun <T> CoverRow(items: List<T>, key: (T) -> Any, card: @Composable (T) -> Unit) {
@@ -404,8 +517,12 @@ fun <T> CardGrid(
     /** Called when the last few cards come into view, to load the next page. */
     onEndReached: (() -> Unit)? = null,
     footer: (@Composable () -> Unit)? = null,
+    /** Follows the grid/list setting (Settings > Appearance); off for grids that aren't anime (characters). */
+    viewSwitch: Boolean = true,
     card: @Composable (T) -> Unit,
 ) {
+    val settings = androidx.compose.ui.platform.LocalContext.current.appContainer().settings
+    val listView = viewSwitch && settings.listView.collectAsState().value
     val state = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
     if (onEndReached != null) {
         val nearEnd by remember(items.size) {
@@ -418,14 +535,14 @@ fun <T> CardGrid(
     }
     LazyVerticalGrid(
         state = state,
-        columns = GridCells.Adaptive(minSize = 105.dp),
+        columns = if (listView) GridCells.Fixed(1) else GridCells.Adaptive(minSize = 105.dp),
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (header != null) item(span = { GridItemSpan(maxLineSpan) }) { header() }
-        items(items, key = key) { card(it) }
+        items(items, key = key) { androidx.compose.runtime.CompositionLocalProvider(LocalListView provides listView) { card(it) } }
         if (footer != null) item(span = { GridItemSpan(maxLineSpan) }) { footer() }
     }
 }

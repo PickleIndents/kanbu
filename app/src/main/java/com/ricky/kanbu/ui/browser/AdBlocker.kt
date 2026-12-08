@@ -24,6 +24,9 @@ object AdBlocker {
     @Volatile private var hosts: Set<String> = emptySet()
     private val started = AtomicBoolean(false)
 
+    /** How many ad hosts are blocked right now. */
+    val ruleCount: Int get() = hosts.size
+
     fun init(context: Context) {
         if (!started.compareAndSet(false, true)) return
         val app = context.applicationContext

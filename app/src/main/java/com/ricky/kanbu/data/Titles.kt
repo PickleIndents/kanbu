@@ -71,6 +71,20 @@ class AppSettings(context: Context) {
         _bookmarks.value = next
     }
 
+    /** The Home list's sort order, a HomeSort name. */
+    var homeSort: String?
+        get() = prefs.getString("home_sort", null)
+        set(value) { prefs.edit().putString("home_sort", value).apply() }
+
+    private val _listView = MutableStateFlow(prefs.getBoolean("list_view", false))
+    /** Collection pages show anime as a list instead of a cover grid. */
+    val listView: StateFlow<Boolean> = _listView.asStateFlow()
+
+    fun setListView(on: Boolean) {
+        prefs.edit().putBoolean("list_view", on).apply()
+        _listView.value = on
+    }
+
     private val _showAdult = MutableStateFlow(prefs.getBoolean("show_adult", false).also { ContentFilter.showAdult = it })
     val showAdult: StateFlow<Boolean> = _showAdult.asStateFlow()
 

@@ -36,51 +36,63 @@ class LibraryRepository(
     fun observe(animeId: Int): Flow<LibraryEntry?> = dao.observe(animeId)
     suspend fun all(): List<LibraryEntry> = dao.all()
 
-    suspend fun add(anime: Anime, status: ListStatus) {
-        val existing = dao.get(anime.malId)
+    suspend fun add(anime: Anime, status: ListStatus) = save(newEntry(anime, status, dao.get(anime.malId)))
+
+    /** The entry [add] would save; nothing is stored. */
+    fun newEntry(anime: Anime, status: ListStatus, existing: LibraryEntry? = null): LibraryEntry {
         val watched = when {
             status == ListStatus.COMPLETED -> anime.episodes ?: existing?.watched ?: 0
             else -> existing?.watched ?: 0
         }
-        save(
-            LibraryEntry(
-                animeId = anime.malId,
-                title = anime.title,
-                titleEnglish = anime.titleEnglish ?: existing?.titleEnglish,
-                titleNative = anime.titleNative ?: existing?.titleNative,
-                imageUrl = anime.imageUrl,
-                type = anime.type,
-                totalEpisodes = anime.episodes,
-                status = status.key,
-                watched = watched,
-                score = existing?.score ?: 0,
-                airing = anime.airing,
-                updatedAt = System.currentTimeMillis(),
-            )
+        return LibraryEntry(
+            animeId = anime.malId,
+            title = anime.title,
+            titleEnglish = anime.titleEnglish ?: existing?.titleEnglish,
+            titleNative = anime.titleNative ?: existing?.titleNative,
+            imageUrl = anime.imageUrl,
+            type = anime.type,
+            totalEpisodes = anime.episodes,
+            status = status.key,
+            watched = watched,
+            score = existing?.score ?: 0,
+            airing = anime.airing,
+            updatedAt = System.currentTimeMillis(),
         )
     }
 
-    suspend fun setStatus(entry: LibraryEntry, status: ListStatus) {
+    suspend fun setStatus(entry: LibraryEntry, status: ListStatus) = save(withStatus(entry, status))
+
+    /** [entry] with [status], as [setStatus] would save it; nothing is stored. */
+    fun withStatus(entry: LibraryEntry, status: ListStatus): LibraryEntry {
         val watched = if (status == ListStatus.COMPLETED) entry.totalEpisodes ?: entry.watched else entry.watched
-        save(entry.copy(status = status.key, watched = watched))
+        return entry.copy(status = status.key, watched = watched)
     }
 
-    suspend fun setProgress(entry: LibraryEntry, watched: Int) {
+    suspend fun setProgress(entry: LibraryEntry, watched: Int) = save(withProgress(entry, watched))
+
+    /** [entry] with [watched] episodes, as [setProgress] would save it; nothing is stored. */
+    fun withProgress(entry: LibraryEntry, watched: Int): LibraryEntry {
         val total = entry.totalEpisodes
         val clamped = if (total != null && total > 0) watched.coerceIn(0, total) else watched.coerceAtLeast(0)
         // Finishing the last episode moves the show to Completed, like MAL does.
         val status = if (total != null && total > 0 && clamped == total) ListStatus.COMPLETED.key
         else if (entry.status == ListStatus.PLANNED.key && clamped > 0) ListStatus.WATCHING.key
         else entry.status
-        save(entry.copy(watched = clamped, status = status))
+        return entry.copy(watched = clamped, status = status)
     }
+
+    /** Saves the status, episode count and score from [edit] onto [saved] (or adds [edit] when the show isn't on the list). */
+    suspend fun applyEdit(saved: LibraryEntry?, edit: LibraryEntry) =
+        save(saved?.copy(status = edit.status, watched = edit.watched, score = edit.score) ?: edit)
 
     suspend fun fixEpisodes(entry: LibraryEntry, total: Int?) {
         val t = total?.takeIf { it > 0 } ?: entry.totalEpisodes
         save(entry.copy(totalEpisodes = t, watched = if (t != null && t > 0) entry.watched.coerceAtMost(t) else entry.watched))
     }
 
-    suspend fun setScore(entry: LibraryEntry, score: Int) = save(entry.copy(score = score.coerceIn(0, 10)))
+    suspend fun setScore(entry: LibraryEntry, score: Int) = save(withScore(entry, score))
+
+    fun withScore(entry: LibraryEntry, score: Int): LibraryEntry = entry.copy(score = score.coerceIn(0, 10))
 
     suspend fun remove(animeId: Int) {
         dao.delete(animeId)

@@ -2,6 +2,9 @@
 
 package com.ricky.kanbu.ui.screens
 
+import com.ricky.kanbu.ui.components.MenuTarget
+import com.ricky.kanbu.ui.components.AnimeMenuKind
+import com.ricky.kanbu.ui.components.rememberAnimeMenu
 import androidx.activity.compose.BackHandler
 import com.ricky.kanbu.ui.components.ScoreBarChart
 import com.ricky.kanbu.ui.components.ServicePickerDialog
@@ -72,6 +75,7 @@ import com.ricky.kanbu.R
 import com.ricky.kanbu.data.alerts.EpisodeAlerts
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.outlined.Bookmarks
@@ -130,6 +134,7 @@ import com.ricky.kanbu.data.jikan.Anime
 import com.ricky.kanbu.data.jikan.CharacterRole
 import com.ricky.kanbu.data.jikan.StreamLink
 import com.ricky.kanbu.data.local.EpisodeNote
+import com.ricky.kanbu.data.PendingEdits
 import com.ricky.kanbu.data.local.LibraryEntry
 import com.ricky.kanbu.ui.components.CardBadge
 import com.ricky.kanbu.ui.components.CoverCard
@@ -141,6 +146,8 @@ import com.ricky.kanbu.ui.components.LoadContent
 import com.ricky.kanbu.ui.components.LoadState
 import com.ricky.kanbu.ui.components.LoadingBox
 import com.ricky.kanbu.ui.components.OutlineAccentButton
+import com.ricky.kanbu.ui.components.OptionItem
+import com.ricky.kanbu.ui.components.OptionsSheet
 import com.ricky.kanbu.ui.components.OutlineChip
 import com.ricky.kanbu.ui.components.SectionCard
 import com.ricky.kanbu.ui.components.formatScore
@@ -192,7 +199,34 @@ private fun DetailContent(
     val context = LocalContext.current
     val app = remember { context.appContainer() }
     val scope = rememberCoroutineScope()
-    val entry by app.library.observe(anime.malId).collectAsState(initial = null)
+    val saved by app.library.observe(anime.malId).collectAsState(initial = null)
+    val animeMenu = rememberAnimeMenu(AnimeMenuKind.BROWSE, onOpenAnime)
+    // Status, episode, score and removal changes (from here or the player) wait until Update is tapped;
+    // the page shows them as if saved.
+    val pendingEdits by app.pendingEdits.edits.collectAsState()
+    val pending = pendingEdits[anime.malId]
+    val draft = pending?.entry
+    val entry: LibraryEntry? = when {
+        pending == null -> saved
+        draft == null -> null
+        else -> saved?.copy(status = draft.status, watched = draft.watched, score = draft.score) ?: draft
+    }
+    val unsaved = when {
+        pending == null -> false
+        draft == null -> saved != null
+        else -> saved.let { s -> s == null || draft.status != s.status || draft.watched != s.watched || draft.score != s.score }
+    }
+    val setDraft = { e: LibraryEntry -> app.pendingEdits.set(anime.malId, PendingEdits.Edit(e)) }
+    val clearDraft = { app.pendingEdits.set(anime.malId, null) }
+    val applyDraft: () -> Unit = {
+        pending?.let { p ->
+            scope.launch {
+                val d = p.entry
+                if (d == null) { if (saved != null) app.library.remove(anime.malId) } else app.library.applyEdit(saved, d)
+                clearDraft()
+            }
+        }
+    }
     val debridServices by app.debrid.connected.collectAsState()
     var playEpisode by remember { mutableStateOf<Int?>(null) }
     val loggedIn by app.auth.loggedIn.collectAsState()
@@ -282,7 +316,10 @@ private fun DetailContent(
                         onBookmark = { app.settings.toggleBookmark(anime) },
                     )
                     if (current != null && anime.streaming.isEmpty() && debridServices.isEmpty()) {
-                        PlusOneRow(current) { scope.launch { app.library.setProgress(current, current.watched + 1) } }
+                        PlusOneRow(current) { setDraft(app.library.withProgress(current, current.watched + 1)) }
+                    }
+                    if (unsaved && pickedSite == null && pickedDebrid == null) {
+                        UpdateButton(Modifier.padding(start = 7.dp, end = 7.dp, top = 8.dp), applyDraft)
                     }
                 }
                 if (!loggedIn) item {
@@ -327,13 +364,14 @@ private fun DetailContent(
                             val current = entry
                             if (current != null) {
                                 Button(
-                                    onClick = { scope.launch { app.library.setProgress(current, current.watched + 1) } },
+                                    onClick = { setDraft(app.library.withProgress(current, current.watched + 1)) },
                                     modifier = Modifier.width(88.dp).height(56.dp),
                                     shape = RoundedCornerShape(4.dp),
                                     colors = ButtonDefaults.buttonColors(containerColor = Kanbu.Secondary, contentColor = Color.White),
                                 ) { Text("+1", fontWeight = FontWeight.Bold, fontSize = 16.sp) }
                             }
                         }
+                        if (unsaved) UpdateButton(Modifier.padding(start = 7.dp, end = 7.dp, top = 8.dp), applyDraft)
                     }
                 }
                 if (anime.genres.isNotEmpty()) item {
@@ -423,7 +461,8 @@ private fun DetailContent(
                 if (anime.related.isNotEmpty()) item {
                     SectionCard("Related", horizontalMargin = 7.dp) {
                         CoverRow(anime.related.sortedBy { relationRank(it.relation) }, key = { it.entry.malId }) { r ->
-                            CoverCard(r.entry.titles().shown(), r.entry.imageUrl, { onOpenAnime(r.entry.malId) }, badge = CardBadge(r.relation))
+                            CoverCard(r.entry.titles().shown(), r.entry.imageUrl, { onOpenAnime(r.entry.malId) }, badge = CardBadge(r.relation), type = r.entry.type,
+                                onLongClick = r.entry.titles().shown().let { t -> { animeMenu(MenuTarget(r.entry.malId, t)) } })
                         }
                     }
                 }
@@ -433,7 +472,8 @@ private fun DetailContent(
                     if (recs.isNotEmpty()) {
                         SectionCard("Recommendations", horizontalMargin = 7.dp, link = "View all", onLink = { onOpenRecs(anime.malId) }) {
                             CoverRow(recs, key = { it.entry.malId }) { rec ->
-                                CoverCard(rec.entry.titles().shown(), rec.entry.imageUrl, { onOpenAnime(rec.entry.malId) })
+                                CoverCard(rec.entry.titles().shown(), rec.entry.imageUrl, { onOpenAnime(rec.entry.malId) }, type = rec.entry.type,
+                                    onLongClick = rec.entry.titles().shown().let { t -> { animeMenu(MenuTarget(rec.entry.malId, t)) } })
                             }
                         }
                     }
@@ -444,7 +484,8 @@ private fun DetailContent(
                         if (l is Load.Ok && l.value.isNotEmpty()) {
                             SectionCard("More from ${studio.name}", horizontalMargin = 7.dp, link = "View all", onLink = { onOpenStudio(studio.name) }) {
                                 CoverRow(l.value, key = { it.malId }) { a ->
-                                    CoverCard(a.titles().shown(), a.imageUrl, { onOpenAnime(a.malId) })
+                                    CoverCard(a.titles().shown(), a.imageUrl, { onOpenAnime(a.malId) }, type = a.type,
+                                        onLongClick = a.titles().shown().let { t -> { animeMenu(MenuTarget(a.malId, t, a)) } })
                                 }
                             }
                         }
@@ -452,37 +493,30 @@ private fun DetailContent(
                 }
             }
 
-            1 -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 5.dp, bottom = 24.dp)) {
-                item {
-                    OutlineAccentButton(
-                        "Add a note",
-                        onClick = { editingNote = null; dialog = DialogKind.NOTE },
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp).fillMaxWidth().height(64.dp),
-                        leading = { Icon(Icons.Filled.Add, null, modifier = Modifier.size(28.dp)) },
-                    )
-                }
-                if (notes.isEmpty()) item {
-                    Text(
-                        "Write down your thoughts on an episode. Notes sync to your other devices when you're signed in.",
-                        color = Kanbu.TextDim, fontSize = 15.sp, textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth().padding(24.dp),
-                    )
-                }
-                items(notes, key = { "note-${it.episode}" }) { note ->
-                    Row(
-                        Modifier.padding(horizontal = 7.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(4.dp))
-                            .background(Kanbu.Card).clickable { editingNote = note; dialog = DialogKind.NOTE }
-                            .padding(start = 14.dp, top = 10.dp, bottom = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Episode ${note.episode}", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 17.sp)
-                            Spacer(Modifier.height(2.dp))
-                            Text(note.text, color = Kanbu.Text, fontSize = 15.sp, lineHeight = 21.sp)
-                        }
-                        IconButton(onClick = { scope.launch { app.kanon.deleteNote(note.animeId, note.episode) } }) {
-                            Icon(Icons.Filled.Delete, contentDescription = "Delete note", tint = Kanbu.TextDim)
-                        }
+            1 -> {
+                // A Summary card, then one card per episode; tap a card to write or edit its note.
+                val byEpisode = notes.associateBy { it.episode }
+                val known = anime.episodes?.takeIf { it > 0 }
+                val count = maxOf(known ?: ((entry?.watched ?: 0) + 1), notes.maxOfOrNull { it.episode } ?: 0, 1)
+                val edit = { episode: Int -> editingNote = byEpisode[episode] ?: EpisodeNote(anime.malId, anime.title, episode, "", createdAt = 0L); dialog = DialogKind.NOTE }
+                LazyColumn(
+                    Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 10.dp, end = 10.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    item {
+                        Text(
+                            "Notes are private", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 2.dp),
+                        )
+                    }
+                    items((0..count).toList(), key = { "note-$it" }) { ep ->
+                        NoteCard(
+                            title = if (ep == SUMMARY_EPISODE) "Summary" else "Episode $ep",
+                            text = byEpisode[ep]?.text,
+                            onEdit = { edit(ep) },
+                            onDelete = { scope.launch { app.kanon.deleteNote(anime.malId, ep) } },
+                        )
                     }
                 }
             }
@@ -503,12 +537,15 @@ private fun DetailContent(
             }
             3 -> SongsTab(anime.malId) { q -> openInAppBrowser(context, "https://www.youtube.com/results?search_query=" + Uri.encode(q)) }
             4 -> NewsTab(anime.malId) { url -> openInAppBrowser(context, url) }
-            else -> VideosTab(anime.malId) { url -> openInAppBrowser(context, url) }
+            // YouTube videos play full screen in Kanbu (YouTube's own player); anything else opens outside the app.
+            else -> VideosTab(anime.malId) { url ->
+                com.ricky.kanbu.ui.browser.YouTubeActivity.intent(context, url)?.let { context.startActivity(it) } ?: open(url)
+            }
         }
     }
 
     if (optionsOpen) {
-        val current = entry
+        val current = saved
         val bookmarked = bookmarks.any { it.malId == anime.malId }
         OptionsSheet(
             listOfNotNull(
@@ -551,7 +588,7 @@ private fun DetailContent(
             containerColor = Kanbu.Card,
             title = { Text("Delete Anime?", color = Color.White) },
             text = { Text("This removes $shownTitle from your list" + (if (loggedIn) " on MyAnimeList too." else "."), color = Kanbu.Text) },
-            confirmButton = { TextButton(onClick = { confirmDelete = false; scope.launch { app.library.remove(anime.malId) } }) { Text("Delete", color = Kanbu.Reddish) } },
+            confirmButton = { TextButton(onClick = { confirmDelete = false; clearDraft(); scope.launch { app.library.remove(anime.malId) } }) { Text("Delete", color = Kanbu.Reddish) } },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel", color = Kanbu.TextDim) } },
         )
     }
@@ -571,35 +608,35 @@ private fun DetailContent(
         DialogKind.STATUS -> StatusDialog(
             current = entry?.let { ListStatus.of(it.status) },
             onPick = { status ->
-                scope.launch {
-                    val e = entry
-                    if (e == null) app.library.add(anime, status) else app.library.setStatus(e, status)
-                }
+                val e = entry
+                // The list entry may not know the episode total; the show does, so Completed can fill every episode.
+                setDraft(if (e == null) app.library.newEntry(anime, status) else app.library.withStatus(e.copy(totalEpisodes = e.totalEpisodes?.takeIf { it > 0 } ?: anime.episodes), status))
                 dialog = null
             },
-            onRemove = if (entry != null) ({ scope.launch { app.library.remove(anime.malId) }; dialog = null }) else null,
+            onRemove = if (entry != null) ({ app.pendingEdits.set(anime.malId, PendingEdits.Edit(null)); dialog = null }) else null,
             onDismiss = { dialog = null },
         )
         DialogKind.PROGRESS -> entry?.let { e ->
             val total = e.totalEpisodes
             if (total != null && total > 0) {
-                EpisodeGridDialog(e.watched, total, onSet = { v -> scope.launch { app.library.setProgress(e, v) } }, onDismiss = { dialog = null })
+                EpisodeGridDialog(e.watched, total, onSet = { v -> setDraft(app.library.withProgress(e, v)) }, onDismiss = { dialog = null })
             } else {
-                ProgressDialog(e.watched, max = total, onSave = { v -> scope.launch { app.library.setProgress(e, v) }; dialog = null }, onDismiss = { dialog = null })
+                ProgressDialog(e.watched, max = total, onSave = { v -> setDraft(app.library.withProgress(e, v)); dialog = null }, onDismiss = { dialog = null })
             }
         }
         DialogKind.SCORE -> entry?.let { e ->
-            ScoreDialog(e.score, onPick = { v -> scope.launch { app.library.setScore(e, v) }; dialog = null }, onDismiss = { dialog = null })
+            ScoreDialog(e.score, onPick = { v -> setDraft(app.library.withScore(e, v)); dialog = null }, onDismiss = { dialog = null })
         }
-        DialogKind.NOTE -> NoteDialog(
-            note = editingNote,
-            defaultEpisode = editingNote?.episode ?: (entry?.watched?.takeIf { it > 0 } ?: 1),
-            onSave = { episode, text ->
-                scope.launch { app.kanon.saveNote(anime.malId, anime.title, episode, text, previousEpisode = editingNote?.episode) }
-                dialog = null
-            },
-            onDismiss = { dialog = null },
-        )
+        DialogKind.NOTE -> editingNote?.let { note ->
+            NoteDialog(
+                note = note,
+                onSave = { text ->
+                    scope.launch { app.kanon.saveNote(anime.malId, anime.title, note.episode, text) }
+                    dialog = null
+                },
+                onDismiss = { dialog = null },
+            )
+        }
         DialogKind.SITES -> ServicePickerDialog(
             services = anime.streaming,
             extra = extraSites,
@@ -696,35 +733,6 @@ private fun Header(
         }
     }
     viewImage?.let { url -> CoverViewer(url, anime.titles().shown(), onDismiss = { viewImage = null }) }
-}
-
-private data class OptionItem(val icon: androidx.compose.ui.graphics.vector.ImageVector, val label: String, val accent: Boolean = false, val gapAfter: Boolean = false, val onClick: () -> Unit)
-
-@Composable
-private fun OptionsSheet(items: List<OptionItem>, onDismiss: () -> Unit) {
-    // Drawn over the page, not in a dialog window, so it runs the full screen height.
-    BackHandler(onBack = onDismiss)
-    run {
-        Box(Modifier.fillMaxSize().background(Color(0x99000000)).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss)) {
-            Column(
-                Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(0.74f).background(Kanbu.Card)
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
-                    .padding(top = 24.dp),
-            ) {
-                items.forEach { item ->
-                    Row(
-                        Modifier.fillMaxWidth().height(54.dp).clickable { onDismiss(); item.onClick() }.padding(horizontal = 20.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(item.icon, null, tint = Color.White, modifier = Modifier.size(24.dp))
-                        Spacer(Modifier.width(26.dp))
-                        Text(item.label, color = if (item.accent) Kanbu.Accent else Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    if (item.gapAfter) Spacer(Modifier.height(18.dp))
-                }
-            }
-        }
-    }
 }
 
 @Composable
@@ -866,6 +874,18 @@ private fun StatusRow(
             if (bookmarked) "Bookmarked" else "Bookmark", if (bookmarked) Kanbu.Accent else Color.White, onBookmark, Modifier.weight(1f),
         )
     }
+}
+
+/** Saves the waiting status/episode changes; only shown while there are some. */
+@Composable
+private fun UpdateButton(modifier: Modifier, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth().height(56.dp),
+        shape = RoundedCornerShape(6.dp),
+        border = BorderStroke(2.dp, Kanbu.Accent.copy(alpha = 0.6f)),
+        colors = ButtonDefaults.outlinedButtonColors(containerColor = Kanbu.Card, contentColor = Kanbu.Text),
+    ) { Text("UPDATE", fontWeight = FontWeight.Bold, fontSize = 18.sp, letterSpacing = 2.sp) }
 }
 
 @Composable
@@ -1033,36 +1053,56 @@ private fun ScoreDialog(current: Int, onPick: (Int) -> Unit, onDismiss: () -> Un
     }
 }
 
+/** Notes under episode 0 are the show's summary. */
+private const val SUMMARY_EPISODE = 0
+
 @Composable
-private fun NoteDialog(note: EpisodeNote?, defaultEpisode: Int, onSave: (Int, String) -> Unit, onDismiss: () -> Unit) {
-    var episodeText by remember { mutableStateOf(defaultEpisode.toString()) }
-    var text by remember { mutableStateOf(note?.text ?: "") }
-    val episode = episodeText.toIntOrNull()
-    val valid = episode != null && episode > 0 && text.isNotBlank()
+private fun NoteCard(title: String, text: String?, onEdit: () -> Unit, onDelete: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(Kanbu.Card).clickable(onClick = onEdit)
+            .padding(start = 14.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.SemiBold, color = Color.White, fontSize = 17.sp)
+            Spacer(Modifier.height(6.dp))
+            if (text != null) Text(text, color = Kanbu.Text, fontSize = 15.sp, lineHeight = 21.sp)
+            else Text("Tap to add a note", color = Kanbu.TextDim, fontSize = 15.sp)
+        }
+        Box {
+            IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Note options", tint = Kanbu.TextDim) }
+            DropdownMenu(menu, { menu = false }, containerColor = Kanbu.CardRaised) {
+                DropdownMenuItem(
+                    text = { Text(if (text == null) "Add note" else "Edit note", color = Color.White) },
+                    onClick = { menu = false; onEdit() },
+                )
+                if (text != null) DropdownMenuItem(
+                    text = { Text("Delete note", color = Color.White) },
+                    onClick = { menu = false; onDelete() },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NoteDialog(note: EpisodeNote, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+    var text by remember { mutableStateOf(note.text) }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Kanbu.Card,
-        title = { Text(if (note == null) "New note" else "Edit note", color = Color.White) },
+        title = { Text(if (note.episode == SUMMARY_EPISODE) "Summary" else "Episode ${note.episode}", color = Color.White) },
         text = {
-            Column {
-                OutlinedTextField(
-                    value = episodeText,
-                    onValueChange = { episodeText = it.filter(Char::isDigit).take(4) },
-                    label = { Text("Episode") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                )
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it.take(512) },
-                    label = { Text("Note") },
-                    supportingText = { Text("${text.length}/512") },
-                    minLines = 3,
-                )
-            }
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it.take(512) },
+                label = { Text("Note") },
+                supportingText = { Text("${text.length}/512") },
+                minLines = 3,
+            )
         },
-        confirmButton = { TextButton(onClick = { if (valid) onSave(episode!!, text.trim()) }) { Text("Save", color = Kanbu.Accent) } },
+        confirmButton = { TextButton(onClick = { if (text.isNotBlank()) onSave(text.trim()) }) { Text("Save", color = Kanbu.Accent) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = Kanbu.TextDim) } },
     )
 }

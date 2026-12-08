@@ -85,6 +85,13 @@ data class AlMediaData(@SerialName("Media") val media: AlMedia? = null)
 @Serializable
 data class AlAiring(val airingAt: Long = 0, val episode: Int = 0, val media: AlMedia? = null)
 
+/**
+ * [start]/[end] are YYYYMMDD (month/day 0 when unknown); [nextAiringAt] is epoch seconds;
+ * [aired] is how many episodes are out while it's airing (the next episode's number - 1).
+ */
+@Serializable
+data class ShowDates(val start: Int? = null, val nextAiringAt: Long? = null, val end: Int? = null, val aired: Int? = null)
+
 @Serializable
 data class AlMedia(
     val id: Int = 0,
@@ -104,6 +111,8 @@ data class AlMedia(
     val studios: AlStudios? = null,
     val synonyms: List<String>? = null,
     val nextAiringEpisode: AlNextEpisode? = null,
+    val startDate: AlFuzzyDate? = null,
+    val endDate: AlFuzzyDate? = null,
     val externalLinks: List<AlLink> = emptyList(),
     val characters: AlCharacters? = null,
     val recommendations: AlRecommendations? = null,
@@ -155,7 +164,7 @@ data class AlLink(
 )
 
 @Serializable
-data class AlCharacters(val edges: List<AlCharacterEdge> = emptyList())
+data class AlCharacters(val edges: List<AlCharacterEdge> = emptyList(), val pageInfo: AlPageInfo = AlPageInfo())
 
 @Serializable
 data class AlCharacterEdge(
@@ -181,6 +190,9 @@ data class AlRecommendationNode(val mediaRecommendation: AlMedia? = null)
 
 /** AniList scores how strongly a tag applies (0-100); below this the match is too loose to list. */
 const val MIN_TAG_RANK = 60
+
+/** 40 pages of 50: past any real show, short of hammering AniList for a broken one. */
+private const val MAX_CHARACTER_PAGES = 40
 
 class AniListException(message: String, val unreachable: Boolean = false) : Exception(message)
 
@@ -313,6 +325,19 @@ class AniListApi(private val http: OkHttpClient, private val json: Json) {
         return withVars(args, genres)
     }
 
+    /** Start dates and next episode times for list shows (the list doesn't store them), 50 at a time. */
+    suspend fun datesFor(malIds: List<Int>): Map<Int, ShowDates> =
+        malIds.distinct().chunked(50).flatMap { chunk ->
+            val query = "query { Page(perPage: 50) { media(type: ANIME, idMal_in: ${chunk.joinToString(",", "[", "]")}) " +
+                "{ idMal startDate { year month day } endDate { year month day } nextAiringEpisode { airingAt episode } } } }"
+            post<AlPageData>(query).page.media
+        }.mapNotNull { m ->
+            val id = m.idMal ?: return@mapNotNull null
+            fun ymd(d: AlFuzzyDate?) = d?.year?.let { y -> y * 10000 + (d.month ?: 0) * 100 + (d.day ?: 0) }
+            val next = m.nextAiringEpisode?.takeIf { it.airingAt > 0 }
+            id to ShowDates(ymd(m.startDate), next?.airingAt, ymd(m.endDate), next?.episode?.minus(1)?.takeIf { it >= 0 })
+        }.toMap()
+
     /** The list itself doesn't store genres. */
     suspend fun genresFor(malIds: List<Int>): Map<Int, List<String>> =
         malIds.distinct().chunked(50).flatMap { chunk ->
@@ -335,7 +360,10 @@ class AniListApi(private val http: OkHttpClient, private val json: Json) {
                 "dailymotion" -> "https://www.dailymotion.com/video/${t.id}"
                 else -> null
             }
-            url?.let { com.ricky.kanbu.data.VideoItem("Trailer", t.thumbnail, it, t.site!!.replaceFirstChar { c -> c.uppercase() }, trailer = true) }
+            url?.let {
+                val thumb = if (t.site == "youtube") com.ricky.kanbu.data.youtubeThumbnail(t.id!!) else t.thumbnail
+                com.ricky.kanbu.data.VideoItem("Trailer", thumb, it, t.site!!.replaceFirstChar { c -> c.uppercase() }, trailer = true)
+            }
         }
         val episodes = m.streamingEpisodes.mapNotNull { e ->
             e.url?.let { com.ricky.kanbu.data.VideoItem(e.title ?: "Episode", e.thumbnail, it.replaceFirst("http://", "https://"), e.site ?: "") }
@@ -393,18 +421,27 @@ class AniListApi(private val http: OkHttpClient, private val json: Json) {
         val query = """
             query { Media(idMal: $malId, type: ANIME) { $listFields description(asHtml: false) genres
               synonyms studios(isMain: true) { nodes { name } } externalLinks { site url type language notes icon color } bannerImage
-              relations { edges { relationType node { idMal type isAdult title { romaji english native } coverImage { large } } } }
+              relations { edges { relationType node { idMal type format isAdult title { romaji english native } coverImage { large } } } }
               stats { scoreDistribution { score amount } } } }
         """.trimIndent()
         return media(query).toAnime()
     }
 
+    /** Every character AniList lists for the show, 50 a page (capped at [MAX_CHARACTER_PAGES] pages). */
     suspend fun characters(malId: Int): List<CharacterRole> {
-        val query = """
-            query { Media(idMal: $malId, type: ANIME) { characters(perPage: 30, sort: [ROLE, RELEVANCE, ID]) {
-              edges { role node { id name { full } image { medium } } voiceActors(language: JAPANESE, sort: [RELEVANCE, ID]) { name { full } } } } } }
-        """.trimIndent()
-        return media(query).characters?.edges.orEmpty().mapNotNull { edge ->
+        val edges = mutableListOf<AlCharacterEdge>()
+        var pageNo = 1
+        while (pageNo <= MAX_CHARACTER_PAGES) {
+            val query = """
+                query { Media(idMal: $malId, type: ANIME) { characters(page: $pageNo, perPage: 50, sort: [ROLE, RELEVANCE, ID]) { pageInfo { hasNextPage }
+                  edges { role node { id name { full } image { large medium } } voiceActors(language: JAPANESE, sort: [RELEVANCE, ID]) { name { full } } } } } }
+            """.trimIndent()
+            val page = media(query).characters ?: break
+            edges += page.edges
+            if (!page.pageInfo.hasNextPage) break
+            pageNo++
+        }
+        return edges.mapNotNull { edge ->
             val node = edge.node ?: return@mapNotNull null
             CharacterRole(
                 // Offset keeps AniList character IDs apart from MAL/Jikan ones (and positive, as the sync server needs).
@@ -499,8 +536,8 @@ class AniListApi(private val http: OkHttpClient, private val json: Json) {
             query { Character(id: $aniListId) { id name { full native alternative } image { large medium } description
               gender age bloodType dateOfBirth { year month day } favourites siteUrl
               media(type: ANIME, sort: [POPULARITY_DESC], perPage: 25) { edges { characterRole
-                node { idMal isAdult title { romaji english native } coverImage { large } }
-                voiceActors(sort: [RELEVANCE, ID]) { id name { full } image { medium } languageV2 } } } } }
+                node { idMal format isAdult title { romaji english native } coverImage { large } }
+                voiceActors(sort: [RELEVANCE, ID]) { id name { full } image { large medium } languageV2 } } } } }
         """.trimIndent()
         return post<AlCharacterData>(query).character?.toInfo() ?: throw AniListException("AniList doesn't have this character")
     }
@@ -528,13 +565,13 @@ class AniListApi(private val http: OkHttpClient, private val json: Json) {
     suspend fun recommendations(malId: Int, pageNo: Int = 1, perPage: Int = 15): List<Recommendation> {
         val query = """
             query { Media(idMal: $malId, type: ANIME) { recommendations(page: $pageNo, perPage: $perPage, sort: RATING_DESC) {
-              nodes { mediaRecommendation { idMal isAdult title { romaji english native } coverImage { large } } } } } }
+              nodes { mediaRecommendation { idMal format isAdult title { romaji english native } coverImage { large } } } } } }
         """.trimIndent()
         return media(query).recommendations?.nodes.orEmpty().mapNotNull { node ->
             val rec = node.mediaRecommendation ?: return@mapNotNull null
             val id = rec.idMal ?: return@mapNotNull null
             if (!ContentFilter.allows(rec.isAdult)) return@mapNotNull null
-            Recommendation(AnimeRef(id, rec.title.romaji ?: "", Images(ImageSet(rec.coverImage?.large, rec.coverImage?.large)), rec.title.english, rec.title.native))
+            Recommendation(AnimeRef(id, rec.title.romaji ?: "", Images(ImageSet(rec.coverImage?.large, rec.coverImage?.large)), rec.title.english, rec.title.native, formatType(rec.format)))
         }
     }
 
@@ -628,17 +665,20 @@ class AniListApi(private val http: OkHttpClient, private val json: Json) {
     }
 }
 
+/** AniList's format as Kanbu shows it: "TV", "Movie", "OVA"… */
+internal fun formatType(format: String?): String? = when (format) {
+    null -> null
+    "TV" -> "TV"
+    "TV_SHORT" -> "TV Short"
+    "MOVIE" -> "Movie"
+    "SPECIAL" -> "Special"
+    "OVA", "ONA" -> format
+    "MUSIC" -> "Music"
+    else -> format.lowercase().replaceFirstChar { it.uppercase() }
+}
+
 internal fun AlMedia.toAnime(airingOverride: AlAiring? = null): Anime {
-    val type = when (format) {
-        null -> null
-        "TV" -> "TV"
-        "TV_SHORT" -> "TV Short"
-        "MOVIE" -> "Movie"
-        "SPECIAL" -> "Special"
-        "OVA", "ONA" -> format
-        "MUSIC" -> "Music"
-        else -> format.lowercase().replaceFirstChar { it.uppercase() }
-    }
+    val type = formatType(format)
     val statusText = when (status) {
         "RELEASING" -> "Currently Airing"
         "FINISHED" -> "Finished Airing"
@@ -689,7 +729,7 @@ internal fun AlMedia.toAnime(airingOverride: AlAiring? = null): Anime {
             if (!ContentFilter.allows(node.isAdult)) return@mapNotNull null
             RelatedAnime(
                 relation = edge.relationType.orEmpty().lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() },
-                entry = AnimeRef(id, node.title.romaji ?: "", Images(ImageSet(node.coverImage?.large, node.coverImage?.large)), node.title.english, node.title.native),
+                entry = AnimeRef(id, node.title.romaji ?: "", Images(ImageSet(node.coverImage?.large, node.coverImage?.large)), node.title.english, node.title.native, formatType(node.format)),
             )
         }.distinctBy { it.entry.malId },
     )

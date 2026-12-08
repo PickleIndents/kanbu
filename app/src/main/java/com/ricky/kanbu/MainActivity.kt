@@ -75,6 +75,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.filled.Newspaper
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -131,7 +132,6 @@ import com.ricky.kanbu.ui.screens.DebridScreen
 import com.ricky.kanbu.ui.screens.AdvancedSearchScreen
 import com.ricky.kanbu.ui.screens.LocalSearchScreen
 import com.ricky.kanbu.ui.screens.RecommendationsScreen
-import com.ricky.kanbu.ui.screens.SearchChooserDialog
 import com.ricky.kanbu.ui.screens.SearchScreen
 import com.ricky.kanbu.ui.screens.SeasonalScreen
 import com.ricky.kanbu.ui.screens.StatsScreen
@@ -309,8 +309,6 @@ private fun KanbuRoot(
     val openCharacter: (Int, String, Int) -> Unit = { id, name, animeId ->
         nav.navigate("character/$id?name=${android.net.Uri.encode(name)}&anime=$animeId")
     }
-    var chooser by remember { mutableStateOf(false) }
-    if (chooser) SearchChooserDialog(onPick = { mode -> chooser = false; nav.navigate(mode.route) }, onDismiss = { chooser = false })
     com.ricky.kanbu.ui.components.UpdateNotice()
 
     val goTab: (String) -> Unit = { r ->
@@ -388,12 +386,12 @@ private fun KanbuRoot(
                     )
                 }
                 NavHost(nav, startDestination = "home", modifier = Modifier.fillMaxSize()) {
-                    composable("home") { HomeScreen(openAnime, onSettings = { nav.navigate("settings") }, onSearch = { chooser = true }, onSearchList = { nav.navigate("localsearch?search=true") }) }
+                    composable("home") { HomeScreen(openAnime, onSettings = { nav.navigate("settings") }, onSearch = { nav.navigate("search") }, onSearchList = { nav.navigate("localsearch?search=true") }) }
                     composable("favorites") { FavoritesScreen(openAnime, openCharacter) }
                     composable("discover") {
                         DiscoverScreen(
                             onOpenAnime = openAnime,
-                            onSearch = { chooser = true },
+                            onSearch = { nav.navigate("search") },
                             onOpenList = { kind, arg -> nav.navigate(if (kind == "recent") "recent" else "list/$kind?arg=${android.net.Uri.encode(arg)}") },
                         )
                     }
@@ -494,6 +492,7 @@ private fun KanbuRoot(
                         )
                     }
                     composable("activity") { com.ricky.kanbu.ui.screens.ActivityScreen(onBack = { nav.popBackStack() }, onOpenAnime = openAnime, onSettings = { nav.navigate("settings") }) }
+                    composable("about") { com.ricky.kanbu.ui.screens.AboutScreen(onBack = { nav.popBackStack() }) }
                     composable("blog") { com.ricky.kanbu.ui.screens.BlogScreen(onBack = { nav.popBackStack() }) }
                     composable("anime/{id}", arguments = listOf(navArgument("id") { type = NavType.IntType })) { entry ->
                         DetailScreen(
@@ -574,7 +573,8 @@ private fun KanbuDrawer(onNavigate: (String) -> Unit, onOpenAnime: (Int) -> Unit
     }
 
     ModalDrawerSheet(Modifier.width(314.dp), drawerContainerColor = Kanbu.Background, drawerShape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp)) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+        // Everything scrolls except Settings, which stays pinned to the bottom.
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 8.dp)) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 20.dp, top = 28.dp, bottom = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                 KanbuMark(40.dp)
                 Spacer(Modifier.weight(1f))
@@ -640,6 +640,14 @@ private fun KanbuDrawer(onNavigate: (String) -> Unit, onOpenAnime: (Int) -> Unit
             }
             DrawerItem(Icons.Filled.Timeline, "Activity", null) { onNavigate("activity") }
             DrawerItem(Icons.Filled.Newspaper, "Blog", null, dot = blogUnread) { onNavigate("blog") }
+            DrawerItem(Icons.Filled.Info, "About", null) { onNavigate("about") }
+        }
+        // Shadow falling onto the list above, so Settings reads as a separate, pinned bar.
+        Box(
+            Modifier.fillMaxWidth().height(10.dp)
+                .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.45f)))),
+        )
+        Column(Modifier.fillMaxWidth().background(Kanbu.Card).navigationBarsPadding().padding(vertical = 6.dp)) {
             DrawerItem(Icons.Filled.Settings, "Settings", null) { onNavigate("settings") }
         }
     }

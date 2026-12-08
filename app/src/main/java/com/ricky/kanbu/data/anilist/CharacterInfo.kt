@@ -27,7 +27,7 @@ data class CharacterFact(val label: String, val value: String)
 
 /** An anime the character is in; [malId] is null when AniList has no MyAnimeList link for it. */
 @Serializable
-data class CharacterAppearance(val malId: Int?, val title: String, val imageUrl: String?, val role: String, val isAdult: Boolean = false)
+data class CharacterAppearance(val malId: Int?, val title: String, val imageUrl: String?, val role: String, val isAdult: Boolean = false, val type: String? = null)
 
 @Serializable
 data class CharacterVoice(val name: String, val imageUrl: String?, val language: String)
@@ -56,7 +56,7 @@ internal data class AlCharacterFull(
 internal data class AlCharName(val full: String? = null, val native: String? = null, val alternative: List<String?> = emptyList())
 
 @Serializable
-internal data class AlFuzzyDate(val year: Int? = null, val month: Int? = null, val day: Int? = null)
+data class AlFuzzyDate(val year: Int? = null, val month: Int? = null, val day: Int? = null)
 
 @Serializable
 internal data class AlCharMedia(val edges: List<AlCharMediaEdge> = emptyList())
@@ -132,10 +132,11 @@ internal fun AlCharacterFull.toInfo(): CharacterInfo {
                 imageUrl = m.coverImage?.large,
                 role = e.characterRole?.lowercase()?.replaceFirstChar { it.uppercase() }.orEmpty(),
                 isAdult = m.isAdult,
+                type = formatType(m.format),
             )
         }.distinctBy { it.malId ?: it.title },
         voiceActors = edges.flatMap { it.voiceActors }.distinctBy { it.id }.map { va ->
-            CharacterVoice(va.name.full.orEmpty(), va.image?.medium ?: va.image?.large, va.languageV2.orEmpty())
+            CharacterVoice(va.name.full.orEmpty(), va.image?.large ?: va.image?.medium, va.languageV2.orEmpty())
         },
     )
 }

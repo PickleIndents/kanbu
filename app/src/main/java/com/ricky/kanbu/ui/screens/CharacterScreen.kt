@@ -1,5 +1,6 @@
 package com.ricky.kanbu.ui.screens
 
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -178,6 +179,7 @@ private fun CharacterContent(c: CharacterInfo, characterId: Int, animeId: Int, o
                             imageUrl = a.imageUrl,
                             onClick = { a.malId?.let(onOpenAnime) },
                             badge = a.role.takeIf { it.isNotEmpty() }?.let { CardBadge(it) },
+                            type = a.type,
                         )
                     }
                 }
@@ -196,12 +198,16 @@ private fun CharacterContent(c: CharacterInfo, characterId: Int, animeId: Int, o
 
 @Composable
 private fun VoiceTile(v: CharacterVoice) {
-    Column(Modifier.width(76.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.width(84.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(64.dp).clip(CircleShape).background(Kanbu.CardRaised), contentAlignment = Alignment.Center) {
             if (v.imageUrl != null) AsyncImage(v.imageUrl, v.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             else Icon(Icons.Filled.Person, null, tint = Kanbu.TextDim)
         }
-        Text(v.name, color = Kanbu.Text, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 15.sp, modifier = Modifier.padding(top = 4.dp))
-        if (v.language.isNotEmpty()) Text(v.language, color = Kanbu.TextDim, fontSize = 11.sp, maxLines = 1)
+        // Centred under the photo; always two lines tall so every tile's language sits on the same line.
+        Text(
+            v.name, color = Kanbu.Text, fontSize = 12.sp, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 15.sp,
+            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+        )
+        Text(v.language, color = Kanbu.TextDim, fontSize = 11.sp, maxLines = 1, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
     }
 }

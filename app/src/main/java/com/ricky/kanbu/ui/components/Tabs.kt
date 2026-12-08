@@ -38,7 +38,7 @@ fun KanbuTabs(titles: List<String>, selected: Int, onSelect: (Int) -> Unit, modi
                 onClick = { onSelect(index) },
                 selectedContentColor = Color.White,
                 unselectedContentColor = Kanbu.TabInactive,
-                text ={ Text(title.uppercase(), fontWeight = FontWeight.Bold, fontSize = 15.sp, letterSpacing = 1.2.sp, maxLines = 1) },
+                text ={ Text(title.uppercase(), fontWeight = FontWeight.Medium, fontSize = 14.sp, letterSpacing = 1.2.sp, maxLines = 1) },
             )
         }
     }

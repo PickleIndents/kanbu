@@ -75,7 +75,7 @@ fun FavoritesScreen(onOpenAnime: (Int) -> Unit, onOpenCharacter: (id: Int, name:
             0 -> if (favorites.isEmpty()) {
                 EmptyState("No favourite characters yet", "Open any show and tap the heart on a character to keep them here.")
             } else {
-                CardGrid(favorites, key = { it.characterId }) { fav ->
+                CardGrid(favorites, key = { it.characterId }, viewSwitch = false) { fav ->
                     CharacterCard(
                         name = fav.name,
                         subtitle = fav.animeTitle,
@@ -105,7 +105,7 @@ fun FavoritesScreen(onOpenAnime: (Int) -> Unit, onOpenCharacter: (id: Int, name:
                                 .clickable { onOpenAnime(note.animeId) }
                                 .padding(12.dp)
                         ) {
-                            Text("${note.animeTitle} · Ep ${note.episode}", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${note.animeTitle} · ${if (note.episode == 0) "Summary" else "Ep ${note.episode}"}", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(note.text, color = Kanbu.Text, fontSize = 14.sp)
                         }
                     }
@@ -123,7 +123,7 @@ fun FavoritesScreen(onOpenAnime: (Int) -> Unit, onOpenCharacter: (id: Int, name:
                     if (list.isEmpty()) {
                         EmptyState("Nothing here yet", "Once people start favouriting characters, the most loved ones show up here.")
                     } else {
-                        CardGrid(list, key = { it.characterId }) { c ->
+                        CardGrid(list, key = { it.characterId }, viewSwitch = false) { c ->
                             CharacterCard(
                                 name = c.name,
                                 subtitle = c.animeTitle,
@@ -158,7 +158,7 @@ private fun CharacterCard(name: String, subtitle: String, imageUrl: String?, onC
         elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(0.7f).background(Kanbu.CardRaised)) {
-            AsyncImage(imageUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            AsyncImage(com.ricky.kanbu.data.jikan.hiResImage(imageUrl), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             Box(Modifier.align(Alignment.TopEnd)) { badge() }
         }
         Text(name, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Kanbu.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 5.dp))

@@ -1,5 +1,7 @@
 package com.ricky.kanbu.ui.screens
 
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Lock
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -118,13 +120,22 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-/** AniSkip fallback: openings run ~1:30 with the title card, so 85 s skips the song; cold opens need the 6-minute window. */
-private const val INTRO_SKIP_MS = 85_000L
-private const val INTRO_WINDOW_MS = 6 * 60_000L
 private const val DOUBLE_TAP_SEEK_MS = 10_000L
 /** How far through an episode counts as watched (the rest is usually the ending and preview). */
 private const val WATCHED_FRACTION = 0.85
 private const val PLAYER_PREFS = "kanbu_player"
+
+@Composable
+private fun LockButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
+    Box(
+        modifier.padding(end = 16.dp).size(48.dp).clip(CircleShape).background(Color(0x99000000)).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, label, tint = Color.White, modifier = Modifier.size(26.dp)) }
+}
+
+/** Fit shows "enter fullscreen"; zoom and stretch fill the screen, so they show "exit". */
+private fun fitIcon(f: Fit) =
+    if (f == Fit.FIT) androidx.media3.ui.R.drawable.exo_styled_controls_fullscreen_enter else androidx.media3.ui.R.drawable.exo_styled_controls_fullscreen_exit
 
 private enum class Fit(val label: String, val mode: Int) {
     FIT("Fit", AspectRatioFrameLayout.RESIZE_MODE_FIT),
@@ -175,6 +186,10 @@ fun PlayerScreen(url: String, title: String, animeId: Int = 0, episode: Int = 0,
     var position by remember { mutableLongStateOf(0L) }
     var markedWatched by remember { mutableStateOf(false) }
     var playerView by remember { mutableStateOf<PlayerView?>(null) }
+    var fitButton by remember { mutableStateOf<android.widget.ImageButton?>(null) }
+    // The bottom bar's clock: elapsed time, or time left ("-12:34") after a tap.
+    var clockView by remember { mutableStateOf<android.widget.TextView?>(null) }
+    var showRemaining by remember { mutableStateOf(false) }
     var subStyle by remember { mutableStateOf(SubtitleStyle.load(context)) }
     var showSubPanel by remember { mutableStateOf(false) }
     var fit by remember { mutableStateOf(Fit.FIT) }
@@ -219,6 +234,21 @@ fun PlayerScreen(url: String, title: String, animeId: Int = 0, episode: Int = 0,
         }
     }
 
+    fun updateClock() {
+        val pos = player.currentPosition.coerceAtLeast(0)
+        val dur = player.duration.takeIf { it > 0 }
+        clockView?.text = if (showRemaining && dur != null) "-" + formatTime((dur - pos).coerceAtLeast(0)) else formatTime(pos)
+    }
+    LaunchedEffect(clockView, controlsVisible) {
+        while (clockView != null && controlsVisible) { updateClock(); delay(250) }
+    }
+
+    // Screen lock: controls, gestures and back are off until the lock button is tapped again.
+    var locked by remember { mutableStateOf(false) }
+    var unlockShown by remember { mutableStateOf(false) }
+    var seekTotal by remember { mutableStateOf(0L) }
+    var seekSide by remember { mutableStateOf(0) }
+
     fun showHud(text: String, align: Int = 0) {
         hud = text
         hudAlign = align
@@ -253,6 +283,7 @@ fun PlayerScreen(url: String, title: String, animeId: Int = 0, episode: Int = 0,
     fun setFit(f: Fit) {
         fit = f
         playerView?.resizeMode = f.mode
+        fitButton?.setImageResource(fitIcon(f))
         showHud(f.label)
     }
 
@@ -279,11 +310,17 @@ fun PlayerScreen(url: String, title: String, animeId: Int = 0, episode: Int = 0,
     val gestures = remember {
         object : PlayerGestureListener {
             override fun onDoubleTap(side: Int) {
+                if (locked) return
                 seekBy(side * DOUBLE_TAP_SEEK_MS)
-                showHud(if (side < 0) "« 10s" else "10s »", side)
+                // Taps in a row on the same side add up: "10s", "20s", "30s"… until the label fades.
+                seekTotal = if (hud != null && seekSide == side) seekTotal + DOUBLE_TAP_SEEK_MS else DOUBLE_TAP_SEEK_MS
+                seekSide = side
+                val secs = seekTotal / 1000
+                showHud(if (side < 0) "« ${secs}s" else "${secs}s »", side)
             }
 
             override fun onDragStart(target: DragTarget) {
+                if (locked) return
                 dragLevel = when (target) {
                     DragTarget.VOLUME -> audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxVolume
                     DragTarget.BRIGHTNESS -> activity?.window?.attributes?.screenBrightness?.takeIf { it >= 0f }
@@ -292,6 +329,7 @@ fun PlayerScreen(url: String, title: String, animeId: Int = 0, episode: Int = 0,
             }
 
             override fun onDrag(target: DragTarget, delta: Float) {
+                if (locked) return
                 dragLevel = (dragLevel + delta * 1.3f).coerceIn(0f, 1f)
                 when (target) {
                     DragTarget.VOLUME -> {
@@ -307,7 +345,7 @@ fun PlayerScreen(url: String, title: String, animeId: Int = 0, episode: Int = 0,
 
             override fun onDragEnd() {}
 
-            override fun onPinch(zoomIn: Boolean) = setFit(if (zoomIn) Fit.ZOOM else Fit.FIT)
+            override fun onPinch(zoomIn: Boolean) { if (!locked) setFit(if (zoomIn) Fit.ZOOM else Fit.FIT) }
         }
     }
 
@@ -327,21 +365,35 @@ fun PlayerScreen(url: String, title: String, animeId: Int = 0, episode: Int = 0,
             if (!markedWatched && tracksForEpisode && dur > 0 && position >= dur * WATCHED_FRACTION) {
                 markedWatched = true
                 scope.launch {
-                    val entry = app.library.observe(animeId).first()
+                    // Waits with the show's other unsaved changes for the anime page's Update button.
+                    val pending = app.pendingEdits.get(animeId)
+                    val entry = if (pending != null) pending.entry else app.library.observe(animeId).first()
                     // Only shows on your list, and only forward: rewatching an old episode changes nothing.
                     if (entry != null && entry.watched < episode) {
-                        app.library.setProgress(entry, episode)
-                        Toast.makeText(context, "Episode $episode marked as watched", Toast.LENGTH_SHORT).show()
+                        app.pendingEdits.set(animeId, com.ricky.kanbu.data.PendingEdits.Edit(app.library.withProgress(entry, episode)))
+                        Toast.makeText(context, "Episode $episode watched · tap Update on the anime page to save", Toast.LENGTH_LONG).show()
                     }
                 }
             }
         }
     }
 
+    LaunchedEffect(locked) {
+        playerView?.useController = !locked
+        if (locked) playerView?.hideController()
+        unlockShown = locked
+    }
+    LaunchedEffect(unlockShown) {
+        if (unlockShown) { delay(2500); unlockShown = false }
+    }
+    // Locked, back only brings up the unlock button instead of leaving the video.
+    BackHandler(enabled = locked) { unlockShown = true }
+
     LaunchedEffect(hudTick) {
         if (hudTick > 0) {
             delay(900)
             hud = null
+            seekTotal = 0L
         }
     }
 
@@ -428,13 +480,62 @@ fun PlayerScreen(url: String, title: String, animeId: Int = 0, episode: Int = 0,
                 val view = PlayerView(ctx).apply {
                     layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                     this.player = player
-                    setShowSubtitleButton(true)
+                    // Kanbu's own subtitles and fullscreen buttons go in the bottom bar instead (added below).
+                    setShowSubtitleButton(false)
                     setShowNextButton(false)
                     setShowPreviousButton(false)
                     setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v -> controlsVisible = v == android.view.View.VISIBLE })
+                    // No dark tint over the whole picture while the controls show.
+                    findViewById<android.view.View>(androidx.media3.ui.R.id.exo_controls_background)?.setBackgroundColor(android.graphics.Color.TRANSPARENT)
                     subtitleView?.let { subStyle.applyTo(it) }
                 }
                 playerView = view
+                // Bottom bar, beside the settings button: subtitles (Kanbu's panel) and fullscreen (fit → zoom → stretch).
+                view.findViewById<ViewGroup>(androidx.media3.ui.R.id.exo_basic_controls)?.let { bar ->
+                    fun barButton(icon: Int, label: String, onClick: () -> Unit) = android.widget.ImageButton(ctx).apply {
+                        setImageResource(icon)
+                        contentDescription = label
+                        scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                        val pad = (12 * ctx.resources.displayMetrics.density).toInt()
+                        setPadding(pad, pad, pad, pad)
+                        val outValue = android.util.TypedValue()
+                        ctx.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outValue, true)
+                        setBackgroundResource(outValue.resourceId)
+                        val size = (48 * ctx.resources.displayMetrics.density).toInt()
+                        layoutParams = android.widget.LinearLayout.LayoutParams(size, size)
+                        setOnClickListener { onClick() }
+                    }
+                    bar.addView(barButton(androidx.media3.ui.R.drawable.exo_styled_controls_subtitle_on, "Subtitles") { showSubPanel = true }, 0)
+                    fitButton = barButton(fitIcon(fit), "Fullscreen: fit, zoom or stretch") { setFit(Fit.entries[(fit.ordinal + 1) % Fit.entries.size]) }
+                    bar.addView(fitButton, 1)
+                }
+                // Time: the elapsed clock on the left becomes Kanbu's own (tap it for time left), and the total moves right.
+                val timeRow = view.findViewById<ViewGroup>(androidx.media3.ui.R.id.exo_time)
+                val position = view.findViewById<android.widget.TextView>(androidx.media3.ui.R.id.exo_position)
+                val total = view.findViewById<android.widget.TextView>(androidx.media3.ui.R.id.exo_duration)
+                val rightBar = view.findViewById<ViewGroup>(androidx.media3.ui.R.id.exo_basic_controls)
+                if (timeRow != null && position != null && total != null && rightBar != null) {
+                    for (i in 0 until timeRow.childCount) timeRow.getChildAt(i).visibility = android.view.View.GONE
+                    clockView = android.widget.TextView(ctx).apply {
+                        setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, position.textSize)
+                        typeface = position.typeface
+                        setTextColor(position.textColors)
+                        includeFontPadding = false
+                        val pad = (8 * ctx.resources.displayMetrics.density).toInt()
+                        setPadding(pad, pad, pad, pad)
+                        contentDescription = "Elapsed time; tap for time left"
+                        setOnClickListener { showRemaining = !showRemaining; updateClock() }
+                    }
+                    timeRow.addView(clockView, 0)
+                    (total.parent as? ViewGroup)?.removeView(total)
+                    total.visibility = android.view.View.VISIBLE
+                    total.gravity = android.view.Gravity.CENTER_VERTICAL
+                    total.setPadding(0, 0, (6 * ctx.resources.displayMetrics.density).toInt(), 0)
+                    rightBar.addView(total, 0, android.widget.LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT,
+                    ))
+                    updateClock()
+                }
                 seekMarks = SeekBarMarks.attach(view, player)
                 PlayerGestureFrame(ctx, gestures).apply {
                     layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -445,6 +546,18 @@ fun PlayerScreen(url: String, title: String, animeId: Int = 0, episode: Int = 0,
         )
 
         if (!inPip) {
+            // Lock on the right edge, halfway down: shown with the controls; locked, a tap anywhere brings back the unlock.
+            if (locked) {
+                Box(
+                    Modifier.fillMaxSize().clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null,
+                    ) { unlockShown = true },
+                )
+                if (unlockShown) LockButton(Icons.Filled.Lock, "Unlock screen", Modifier.align(Alignment.CenterEnd)) { locked = false }
+            } else if (controlsVisible) {
+                LockButton(Icons.Filled.LockOpen, "Lock screen", Modifier.align(Alignment.CenterEnd)) { locked = true }
+            }
+
             hud?.let { text ->
                 Box(Modifier.fillMaxSize().padding(horizontal = 48.dp), contentAlignment = when (hudAlign) {
                     -1 -> Alignment.CenterStart
@@ -473,10 +586,6 @@ fun PlayerScreen(url: String, title: String, animeId: Int = 0, episode: Int = 0,
                         title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
                         overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                     )
-                    IconButton(onClick = { showSubPanel = true }) { Icon(Icons.Filled.Subtitles, "Subtitles", tint = Color.White) }
-                    IconButton(onClick = { setFit(Fit.entries[(fit.ordinal + 1) % Fit.entries.size]) }) {
-                        Icon(Icons.Filled.AspectRatio, "Fit, zoom or stretch", tint = Color.White)
-                    }
                     IconButton(onClick = { (activity as? MainActivity)?.enterPip() }) {
                         Icon(Icons.Filled.PictureInPictureAlt, "Picture-in-picture", tint = Color.White)
                     }
@@ -490,14 +599,13 @@ fun PlayerScreen(url: String, title: String, animeId: Int = 0, episode: Int = 0,
                 }
             }
 
-            // Skip buttons. With AniSkip times: "Skip opening"/"Skip ending" only while those play,
-            // controls up or not. Without: "Skip intro +1:25" while the controls are up, early on.
+            // Skip buttons only inside the opening/ending segments marked on the seek bar (AniSkip), gone once
+            // the segment has passed. No marked segments, no button.
             val skip = skipTimes
             val skipButton: Pair<String, Long>? = when {
                 error != null || casting -> null
                 skip?.opening?.let { position in it } == true -> "Skip opening" to skip.opening!!.last
                 skip?.ending?.let { position in it } == true -> "Skip ending" to skip.ending!!.last
-                skip == null && controlsVisible && position in 1 until INTRO_WINDOW_MS -> "Skip intro +1:25" to position + INTRO_SKIP_MS
                 else -> null
             }
             skipButton?.let { (label, target) ->

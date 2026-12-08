@@ -1,5 +1,6 @@
 package com.ricky.kanbu.ui.screens
 
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -115,8 +116,6 @@ private fun NewsCard(item: NewsItem, onClick: () -> Unit) {
         }
         Column(Modifier.weight(1f)) {
             Text(item.title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(4.dp))
-            Text(item.excerpt, color = Kanbu.Text, fontSize = 14.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, lineHeight = 19.sp)
             if (item.date.isNotBlank()) {
                 Spacer(Modifier.height(4.dp))
                 Text(item.date, color = Kanbu.TextDim, fontSize = 12.sp, fontWeight = FontWeight.Medium)
@@ -131,20 +130,12 @@ fun VideosTab(malId: Int, onOpen: (String) -> Unit) {
     val state = rememberLoad(malId, "videos") { app.catalog.videos(malId) }
     LoadContent(state, Modifier.fillMaxSize()) { videos ->
         if (videos.isEmpty()) {
-            EmptyState("No videos", "AniList has no trailer or episode links for this show.")
+            EmptyState("No videos", "There are no trailers or theme song videos on YouTube for this show.")
             return@LoadContent
         }
-        val trailers = videos.filter { it.trailer }
-        val episodes = videos.filterNot { it.trailer }
+        // One list, like MAL's video page: thumbnail on the left, title and link beside it.
         LazyColumn(Modifier.fillMaxSize(), contentPadding = listPadding, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (trailers.isNotEmpty()) {
-                item(key = "t") { GroupTitle("Trailer") }
-                items(trailers, key = { "t" + it.url }) { v -> TrailerCard(v) { onOpen(v.url) } }
-            }
-            if (episodes.isNotEmpty()) {
-                item(key = "e") { GroupTitle("Episodes") }
-                items(episodes, key = { "e" + it.url }) { v -> EpisodeRow(v) { onOpen(v.url) } }
-            }
+            items(videos, key = { it.kind + it.url }) { v -> VideoRow(v) { onOpen(v.url) } }
         }
     }
 }
@@ -164,6 +155,42 @@ private fun TrailerCard(video: VideoItem, onClick: () -> Unit) {
             PlayBadge(56)
         }
         Text("${video.title} · ${video.site}", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(12.dp))
+    }
+}
+
+/** A video: 16:9 thumbnail (a music note for searches), then the title and the link. */
+@Composable
+private fun VideoRow(video: VideoItem, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().height(96.dp).clip(RoundedCornerShape(2.dp)).background(Kanbu.Card).clickable(onClick = onClick),
+    ) {
+        Box(Modifier.width(170.dp).fillMaxHeight().background(Color.Black), contentAlignment = Alignment.Center) {
+            if (video.thumbnail != null) AsyncImage(video.thumbnail, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            else Icon(Icons.Filled.MusicNote, null, tint = Kanbu.Accent, modifier = Modifier.size(34.dp))
+        }
+        Column(Modifier.weight(1f).fillMaxHeight().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            Text(video.title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 20.sp)
+            Text(video.url.removePrefix("https://").removePrefix("www."), color = Kanbu.Text, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 17.sp)
+        }
+    }
+}
+
+/** A YouTube search (theme song with no music video, or the soundtrack). */
+@Composable
+private fun SearchRow(video: VideoItem, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(Kanbu.Card).clickable(onClick = onClick).padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(38.dp).clip(CircleShape).background(Kanbu.Primary), contentAlignment = Alignment.Center) {
+            Icon(Icons.Filled.MusicNote, null, tint = Color.White, modifier = Modifier.size(22.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(video.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(video.site, color = Kanbu.TextDim, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        }
+        Icon(Icons.Filled.PlayArrow, "Search on YouTube", tint = Kanbu.Accent, modifier = Modifier.size(26.dp))
     }
 }
 

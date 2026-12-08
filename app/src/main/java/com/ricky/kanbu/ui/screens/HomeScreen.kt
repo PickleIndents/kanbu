@@ -1,7 +1,18 @@
 package com.ricky.kanbu.ui.screens
 
+import com.ricky.kanbu.ui.components.MenuTarget
+import com.ricky.kanbu.ui.components.AnimeMenuKind
+import com.ricky.kanbu.ui.components.rememberAnimeMenu
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.runtime.produceState
+import com.ricky.kanbu.data.anilist.ShowDates
+import com.ricky.kanbu.data.local.LibraryEntry
 import com.ricky.kanbu.ui.components.shown
 import com.ricky.kanbu.data.titles
+import com.ricky.kanbu.data.TitleLanguage
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Row
@@ -54,29 +65,71 @@ import kotlinx.coroutines.launch
 
 private val HOME_TABS = listOf(ListStatus.WATCHING, ListStatus.PLANNED, ListStatus.ON_HOLD, ListStatus.COMPLETED, ListStatus.DROPPED)
 
-private enum class Sort(val label: String) { UPDATED("Last updated"), TITLE("Title"), SCORE("Your score"), PROGRESS("Progress") }
+/** "3/7/12" (watched / aired / total) while episodes are still coming out, else "3/12". */
+private fun listEpisodes(e: LibraryEntry, aired: Int?): String {
+    val total = e.totalEpisodes?.takeIf { it > 0 }?.toString() ?: "?"
+    return if (aired != null && aired > e.watched && aired.toString() != total) "${e.watched}/$aired/$total" else "${e.watched}/$total"
+}
+
+/** Shows with no value for the field (no score date, not airing…) always go last. */
+private enum class HomeSort(val label: String, val desc: Boolean, val needsDates: Boolean = false) {
+    NAME_ASC("Names ASC", false), NAME_DESC("Names DESC", true),
+    SCORE_ASC("Score ASC", false), SCORE_DESC("Score DESC", true),
+    EPISODES_ASC("Episodes ASC", false), EPISODES_DESC("Episodes DESC", true),
+    UPDATED_ASC("Last Updated ASC", false), UPDATED_DESC("Last Updated DESC", true),
+    PROGRESS_ASC("Progress ASC", false), PROGRESS_DESC("Progress DESC", true),
+    NEXT_ASC("Next Release ASC", false, true), NEXT_DESC("Next Release DESC", true, true),
+    START_ASC("Start Date ASC", false, true), START_DESC("Start Date DESC", true, true),
+}
+
+private fun List<LibraryEntry>.sortedFor(sort: HomeSort, dates: Map<Int, ShowDates>, language: TitleLanguage): List<LibraryEntry> {
+    val name = { e: LibraryEntry -> e.titles().pick(language).lowercase() }
+    if (sort == HomeSort.NAME_ASC) return sortedBy(name)
+    if (sort == HomeSort.NAME_DESC) return sortedByDescending(name)
+    val key: (LibraryEntry) -> Double? = when (sort) {
+        HomeSort.SCORE_ASC, HomeSort.SCORE_DESC -> { e -> e.score.takeIf { it > 0 }?.toDouble() }
+        HomeSort.EPISODES_ASC, HomeSort.EPISODES_DESC -> { e -> e.totalEpisodes?.takeIf { it > 0 }?.toDouble() }
+        HomeSort.UPDATED_ASC, HomeSort.UPDATED_DESC -> { e -> e.updatedAt.toDouble() }
+        HomeSort.PROGRESS_ASC, HomeSort.PROGRESS_DESC -> { e -> e.totalEpisodes?.takeIf { it > 0 }?.let { e.watched.toDouble() / it } }
+        HomeSort.NEXT_ASC, HomeSort.NEXT_DESC -> { e -> dates[e.animeId]?.nextAiringAt?.toDouble() }
+        else -> { e -> dates[e.animeId]?.start?.toDouble() }
+    }
+    val byKey = Comparator<LibraryEntry> { a, b ->
+        val x = key(a); val y = key(b)
+        when {
+            x == null && y == null -> 0
+            x == null -> 1
+            y == null -> -1
+            sort.desc -> y.compareTo(x)
+            else -> x.compareTo(y)
+        }
+    }
+    return sortedWith(byKey.thenBy(name))
+}
 
 @Composable
 fun HomeScreen(onOpenAnime: (Int) -> Unit, onSettings: () -> Unit, onSearch: () -> Unit, onSearchList: () -> Unit = {}) {
+    val animeMenu = rememberAnimeMenu(AnimeMenuKind.LIBRARY, onOpenAnime)
     val context = LocalContext.current
     val app = remember { context.appContainer() }
     val scope = rememberCoroutineScope()
     val loggedIn by app.auth.loggedIn.collectAsState()
     var syncing by remember { mutableStateOf(false) }
     var tab by rememberSaveable { mutableStateOf(0) }
-    var sort by rememberSaveable { mutableStateOf(Sort.UPDATED) }
+    var sort by remember { mutableStateOf(runCatching { HomeSort.valueOf(app.settings.homeSort ?: "") }.getOrDefault(HomeSort.UPDATED_DESC)) }
     var sortDialog by remember { mutableStateOf(false) }
 
     val all by app.library.observeAll().collectAsState(initial = emptyList())
     val status = HOME_TABS[tab]
-    val entries = all.filter { it.status == status.key }.let { list ->
-        when (sort) {
-            Sort.UPDATED -> list.sortedByDescending { it.updatedAt }
-            Sort.TITLE -> list.sortedBy { it.title.lowercase() }
-            Sort.SCORE -> list.sortedByDescending { it.score }
-            Sort.PROGRESS -> list.sortedByDescending { e -> e.totalEpisodes?.takeIf { it > 0 }?.let { e.watched.toFloat() / it } ?: 0f }
-        }
+    val inTab = all.filter { it.status == status.key }
+    // Release and start dates aren't on the list: fetched (and cached) only for the sorts that use them.
+    val listView by app.settings.listView.collectAsState()
+    // List rows show air dates and aired episodes too, so they need the dates as well.
+    val needDates = sort.needsDates || listView
+    val dates by produceState(emptyMap<Int, ShowDates>(), needDates, inTab.map { it.animeId }.sorted()) {
+        if (needDates && inTab.isNotEmpty()) value = runCatching { app.catalog.datesFor(inTab.map { it.animeId }) }.getOrDefault(emptyMap())
     }
+    val entries = inTab.sortedFor(sort, dates, com.ricky.kanbu.ui.components.LocalTitleLanguage.current)
     val titles = HOME_TABS.map { s -> "${if (s == ListStatus.PLANNED) "Plan to watch" else s.label} (${all.count { it.status == s.key }})" }
 
     Column(Modifier.fillMaxSize()) {
@@ -118,36 +171,47 @@ fun HomeScreen(onOpenAnime: (Int) -> Unit, onSettings: () -> Unit, onSearch: () 
                     title = entry.titles().shown(),
                     imageUrl = entry.imageUrl,
                     onClick = { onOpenAnime(entry.animeId) },
+                    onLongClick = entry.titles().shown().let { t -> { animeMenu(MenuTarget(entry.animeId, t)) } },
                     width = null,
-                    badge = entry.type?.let { CardBadge(it) },
+                    type = entry.type,
                     bottomBadge = if (entry.airing) CardBadge("Airing", Kanbu.Accent) else null,
                     score = entry.score.takeIf { it > 0 }?.toString(),
-                    footer = "${entry.watched}/${entry.totalEpisodes?.takeIf { it > 0 } ?: "?"}",
+                    footer = com.ricky.kanbu.ui.components.episodeFooter(entry.watched, entry.totalEpisodes),
+                    dates = dates[entry.animeId]?.takeIf { it.start != null || it.end != null }?.let {
+                        "${com.ricky.kanbu.ui.components.formatYmd(it.start)} - ${com.ricky.kanbu.ui.components.formatYmd(it.end)}"
+                    },
+                    listFooter = listEpisodes(entry, dates[entry.animeId]?.aired),
+                    progress = entry.totalEpisodes?.takeIf { it > 0 }?.let { entry.watched.toFloat() / it },
                 )
             }
         }
     }
 
     if (sortDialog) {
+        var picked by remember { mutableStateOf(sort) }
         AlertDialog(
             onDismissRequest = { sortDialog = false },
             containerColor = Kanbu.Card,
-            title = { Text("Sort by", color = Color.White) },
+            title = { Text("Select a sort order", color = Color.White, fontWeight = FontWeight.Bold) },
             text = {
-                Column {
-                    Sort.entries.forEach { s ->
-                        Text(
-                            s.label,
-                            color = if (s == sort) Kanbu.Accent else Color.White,
-                            fontWeight = if (s == sort) FontWeight.Bold else FontWeight.Medium,
-                            fontSize = 16.sp,
-                            modifier = Modifier.fillMaxWidth().clickable { sort = s; sortDialog = false }.padding(vertical = 12.dp),
-                        )
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    HomeSort.entries.forEach { s ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { picked = s }.padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(s == picked, { picked = s }, colors = RadioButtonDefaults.colors(selectedColor = Kanbu.Accent, unselectedColor = Kanbu.Text))
+                            Spacer(Modifier.width(12.dp))
+                            Text(s.label, color = Kanbu.Text, fontSize = 16.sp)
+                        }
                     }
                 }
             },
-            confirmButton = {},
-            dismissButton = { TextButton(onClick = { sortDialog = false }) { Text("Cancel", color = Kanbu.TextDim) } },
+            confirmButton = {
+                TextButton(onClick = { sort = picked; app.settings.homeSort = picked.name; sortDialog = false }) {
+                    Text("SAVE", color = Kanbu.Accent, fontWeight = FontWeight.Bold)
+                }
+            },
         )
     }
 }

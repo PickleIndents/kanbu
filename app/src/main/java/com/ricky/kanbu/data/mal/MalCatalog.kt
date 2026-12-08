@@ -29,6 +29,11 @@ data class MalThemes(
     @SerialName("ending_themes") val endings: List<MalTheme> = emptyList(),
 )
 
+private const val DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+
+/** Stops runaway paging; real shows have far fewer. */
+private const val MAX_NEWS_PAGES = 30
+
 /** Scrapes a MAL "/anime/{id}/_/news" page. */
 internal fun parseNews(html: String): List<NewsItem> {
     fun clean(s: String) = s.replace(Regex("<[^>]+>"), "")
@@ -126,19 +131,38 @@ class MalCatalog(private val http: OkHttpClient, private val json: Json, private
         return a.openings.map { Song(true, it.text) } + a.endings.map { Song(false, it.text) }
     }
 
-    /** MAL has no news API, so this reads the show's news page (as Jikan does). */
+    /**
+     * Every article on the show's MAL news list. MAL has no news API, so this reads the news pages
+     * ("/anime/{id}/_/news", then "?p=2", "?p=3"…) until there's no next page.
+     */
     suspend fun news(id: Int): List<NewsItem> = withContext(Dispatchers.IO) {
-        val request = Request.Builder().url("https://myanimelist.net/anime/$id/_/news")
-            .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) Kanbu").build()
-        val html = try {
-            http.newCall(request).execute().use { r ->
-                if (!r.isSuccessful) throw MalException("MyAnimeList returned HTTP ${r.code}")
-                r.body?.string().orEmpty()
+        val all = mutableListOf<NewsItem>()
+        var page = 1
+        while (page <= MAX_NEWS_PAGES) {
+            val url = "https://myanimelist.net/anime/$id/_/news" + if (page > 1) "?p=$page" else ""
+            val html = try {
+                // A desktop browser's signature: with an Android one MAL sends its mobile layout, which parseNews can't read.
+                http.newCall(Request.Builder().url(url).header("User-Agent", DESKTOP_UA).build()).execute().use { r ->
+                    if (!r.isSuccessful) {
+                        // A later page failing still leaves the earlier ones worth showing.
+                        if (page > 1) return@withContext all
+                        throw MalException("MyAnimeList returned HTTP ${r.code}")
+                    }
+                    r.body?.string().orEmpty()
+                }
+            } catch (e: IOException) {
+                if (page > 1) return@withContext all
+                throw MalException("Couldn't reach MyAnimeList")
             }
-        } catch (e: IOException) {
-            throw MalException("Couldn't reach MyAnimeList")
+            val parsed = parseNews(html)
+            // Page 1 with no articles but a news list on it means MAL changed its layout: fail, so Jikan gets a go.
+            if (page == 1 && parsed.isEmpty() && html.contains("/news/")) throw MalException("Couldn't read MyAnimeList's news page")
+            val items = parsed.filter { item -> all.none { it.url == item.url } }
+            all += items
+            if (items.isEmpty() || !html.contains("?p=${page + 1}")) break
+            page++
         }
-        parseNews(html)
+        all
     }
 
     suspend fun recommendations(id: Int): List<Recommendation> =

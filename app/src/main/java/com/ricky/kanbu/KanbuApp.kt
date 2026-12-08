@@ -69,7 +69,9 @@ class AppContainer(context: Context) {
 
     val settings = AppSettings(context)
     val auth = MalAuth(context, http, json)
-    val catalog = Catalog(AniListApi(http, json), JikanApi(http, json), MalCatalog(http, json, auth.clientId), com.ricky.kanbu.data.ApiCache(context.cacheDir, json))
+    /** Top YouTube result for a search: theme song videos and the Songs tab player. */
+    val youtube = com.ricky.kanbu.data.search.YouTubeSearch(http)
+    val catalog = Catalog(AniListApi(http, json), JikanApi(http, json), MalCatalog(http, json, auth.clientId), com.ricky.kanbu.data.ApiCache(context.cacheDir, json), youtube)
     val mal = MalApi(http, json, auth)
     private val appContext = context.applicationContext
     private val catchUp: () -> Unit = { if (auth.loggedIn.value) BackgroundSync.scheduleCatchUp(appContext) }
@@ -87,6 +89,7 @@ class AppContainer(context: Context) {
     val aniSkip = com.ricky.kanbu.data.search.AniSkip(http, json)
     val animePahe = com.ricky.kanbu.data.search.AnimePahe(context, http, json)
     val aniStream = com.ricky.kanbu.data.search.AniStream(context, catalog.anilist)
+    val pendingEdits = com.ricky.kanbu.data.PendingEdits()
     val openSubtitles = com.ricky.kanbu.data.subs.OpenSubtitles(context, http, json)
     val updater = com.ricky.kanbu.data.update.AppUpdater(context, http, json)
     val blog = com.ricky.kanbu.data.blog.Blog(context, http, json)

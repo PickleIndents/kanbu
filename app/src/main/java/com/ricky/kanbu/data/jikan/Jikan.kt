@@ -109,8 +109,18 @@ data class CharacterRef(
     val name: String = "",
     val images: Images? = null,
 ) {
-    val imageUrl: String? get() = images?.jpg?.imageUrl
+    val imageUrl: String? get() = hiResImage(images?.jpg?.largeImageUrl ?: images?.jpg?.imageUrl)
 }
+
+/**
+ * The full-size version of a character or staff picture: AniList's "large" in place of "medium",
+ * and MAL's original in place of a resized "/r/WxH/" copy. Older saved URLs (favourites) get upgraded too.
+ */
+fun hiResImage(url: String?): String? = url
+    ?.replace("/character/medium/", "/character/large/")
+    ?.replace("/staff/medium/", "/staff/large/")
+    ?.replace(Regex("""myanimelist\.net/r/\d+x\d+/"""), "myanimelist.net/")
+    ?.replace(Regex("""\?s=[0-9a-f]+$"""), "")
 
 @Serializable
 data class VoiceActor(val person: Person, val language: String = "")
@@ -128,6 +138,8 @@ data class AnimeRef(
     val images: Images? = null,
     @SerialName("kanbu_title_english") val titleEnglish: String? = null,
     @SerialName("kanbu_title_native") val titleNative: String? = null,
+    /** "TV", "Movie", "OVA"…; filled from AniList's format. */
+    @SerialName("kanbu_type") val type: String? = null,
 ) {
     val imageUrl: String? get() = images?.jpg?.largeImageUrl ?: images?.jpg?.imageUrl
 }
@@ -135,6 +147,33 @@ data class AnimeRef(
 class JikanHttpException(val code: Int) : Exception("Jikan returned HTTP $code")
 
 /** Throttled to stay under Jikan's 3 requests/second limit. */
+@Serializable
+data class JikanVideos(val promo: List<JikanPromo> = emptyList(), @SerialName("music_videos") val musicVideos: List<JikanMusicVideo> = emptyList())
+
+@Serializable
+data class JikanPromo(val title: String = "", val trailer: JikanTrailer? = null)
+
+@Serializable
+data class JikanMusicVideo(val title: String = "", val video: JikanTrailer? = null, val meta: JikanVideoMeta? = null)
+
+@Serializable
+data class JikanTrailer(
+    @SerialName("youtube_id") val youtubeId: String? = null,
+    val url: String? = null,
+    @SerialName("embed_url") val embedUrl: String? = null,
+    val images: JikanVideoImages? = null,
+)
+
+@Serializable
+data class JikanVideoImages(
+    @SerialName("maximum_image_url") val maximum: String? = null,
+    @SerialName("large_image_url") val large: String? = null,
+    @SerialName("image_url") val small: String? = null,
+)
+
+@Serializable
+data class JikanVideoMeta(val title: String? = null, val author: String? = null)
+
 @Serializable
 data class JikanThemes(val openings: List<String> = emptyList(), val endings: List<String> = emptyList())
 
@@ -175,6 +214,26 @@ class JikanApi(private val http: OkHttpClient, private val json: Json) {
         single<JikanThemes>("/anime/$id/themes").let { t ->
             t.openings.map { com.ricky.kanbu.data.Song(true, it) } + t.endings.map { com.ricky.kanbu.data.Song(false, it) }
         }
+    /** Promo videos (PVs, trailers) and opening/ending music videos MAL lists for the show, all on YouTube. */
+    suspend fun youtubeVideos(id: Int): List<com.ricky.kanbu.data.VideoItem> {
+        val all = single<JikanVideos>("/anime/$id/videos")
+        fun item(title: String, v: JikanTrailer?, kind: String): com.ricky.kanbu.data.VideoItem? {
+            v ?: return null
+            // Jikan often gives only the embed link (and sometimes no picture), so both come from the video ID.
+            val ytId = v.youtubeId ?: (v.url ?: v.embedUrl)?.let { com.ricky.kanbu.data.youtubeId(it) } ?: return null
+            return com.ricky.kanbu.data.VideoItem(
+                title = title.ifBlank { "Video" },
+                thumbnail = com.ricky.kanbu.data.youtubeThumbnail(ytId),
+                url = "https://www.youtube.com/watch?v=$ytId", site = "YouTube", kind = kind,
+            )
+        }
+        val promos = all.promo.mapNotNull { item(it.title, it.trailer, com.ricky.kanbu.data.VideoItem.PROMO) }
+        val music = all.musicVideos.mapNotNull { mv ->
+            val song = listOfNotNull(mv.meta?.title, mv.meta?.author?.let { "by $it" }).joinToString(" ")
+            item(listOf(mv.title, song).filter { it.isNotBlank() }.joinToString(" · "), mv.video, com.ricky.kanbu.data.VideoItem.MUSIC)
+        }
+        return promos + music
+    }
     suspend fun news(id: Int): List<com.ricky.kanbu.data.NewsItem> =
         list<JikanNews>("/anime/$id/news").map {
             com.ricky.kanbu.data.NewsItem(it.title, it.url, it.images?.jpg?.imageUrl, it.excerpt, it.date.take(10))

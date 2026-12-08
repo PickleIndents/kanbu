@@ -2,6 +2,9 @@
 
 package com.ricky.kanbu.ui.screens
 
+import com.ricky.kanbu.ui.components.MenuTarget
+import com.ricky.kanbu.ui.components.AnimeMenuKind
+import com.ricky.kanbu.ui.components.rememberAnimeMenu
 import com.ricky.kanbu.ui.components.shown
 import com.ricky.kanbu.data.titles
 import androidx.compose.foundation.background
@@ -121,11 +124,12 @@ fun DiscoverScreen(
         KanbuTopBar("Discover") {
             IconButton(onClick = onSearch) { Icon(Icons.Filled.Search, "Search", tint = Color.White, modifier = Modifier.size(28.dp)) }
         }
-        KanbuTabs(listOf("Shows", "Genres", "Retro", "Categories"), tab, { tab = it })
+        KanbuTabs(listOf("Shows", "Seasonal", "Genres", "Retro", "Categories"), tab, { tab = it })
         when (tab) {
             0 -> ShowsTab(onOpenAnime, onOpenList)
-            1 -> GenresTab(onOpenAnime, onOpenList)
-            2 -> RetroTab(onOpenAnime, onOpenList)
+            1 -> SeasonalContent(onOpenAnime)
+            2 -> GenresTab(onOpenAnime, onOpenList)
+            3 -> RetroTab(onOpenAnime, onOpenList)
             else -> CategoriesTab(onOpenList)
         }
     }
@@ -133,6 +137,7 @@ fun DiscoverScreen(
 
 @Composable
 private fun ShowsTab(onOpenAnime: (Int) -> Unit, onOpenList: (String, String) -> Unit) {
+    val animeMenu = rememberAnimeMenu(AnimeMenuKind.BROWSE, onOpenAnime)
     val context = LocalContext.current
     val app = remember { context.appContainer() }
     val library by app.library.observeAll().collectAsState(initial = emptyList())
@@ -145,20 +150,20 @@ private fun ShowsTab(onOpenAnime: (Int) -> Unit, onOpenList: (String, String) ->
     val recent = rememberLoad("recent") { app.catalog.recentlyAired() }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
-        SectionCard("Top Anime", link = "View All", onLink = { onOpenList(topKind, "") }) {
+        SectionCard("Top Anime", titleSize = DISCOVER_HEADING, link = "View All", onLink = { onOpenList(topKind, "") }) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TOP_CHIPS.forEach { (kind, label) -> OutlineChip(label, { topKind = kind }, selected = kind == topKind) }
             }
             Spacer(Modifier.height(10.dp))
             AnimeRow(top, onList, onOpenAnime, showType = true)
         }
-        SectionCard("Current Season", link = "View All", onLink = { onOpenList("season", "") }) {
+        SectionCard("Current Season", titleSize = DISCOVER_HEADING, link = "View All", onLink = { onOpenList("season", "") }) {
             AnimeRow(season, onList, onOpenAnime)
         }
-        SectionCard("Being Watched", link = "View All", onLink = { onOpenList("popular", "") }) {
+        SectionCard("Being Watched", titleSize = DISCOVER_HEADING, link = "View All", onLink = { onOpenList("popular", "") }) {
             AnimeRow(popular, onList, onOpenAnime)
         }
-        SectionCard("Recently Released", link = "View All", onLink = { onOpenList("recent", "") }) {
+        SectionCard("Recently Released", titleSize = DISCOVER_HEADING, link = "View All", onLink = { onOpenList("recent", "") }) {
             when (val l = recent.load) {
                 Load.Loading -> LoadingBox()
                 is Load.Err -> ErrorBox(l.message, recent.retry)
@@ -167,8 +172,10 @@ private fun ShowsTab(onOpenAnime: (Int) -> Unit, onOpenList: (String, String) ->
                         title = ep.anime.titles().shown(),
                         imageUrl = ep.anime.imageUrl,
                         onClick = { onOpenAnime(ep.anime.malId) },
+                        onLongClick = ep.anime.titles().shown().let { t -> { animeMenu(MenuTarget(ep.anime.malId, t, ep.anime)) } },
                         width = DISCOVER_CARD_WIDTH,
                         badge = CardBadge(timeAgo(ep.airedAt)),
+                        type = ep.anime.type,
                         footer = "EP ${ep.episode}",
                     )
                 }
@@ -188,6 +195,7 @@ private fun AnimeRow(
     onOpenAnime: (Int) -> Unit,
     showType: Boolean = false,
 ) {
+    val animeMenu = rememberAnimeMenu(AnimeMenuKind.BROWSE, onOpenAnime)
     when (val l = state.load) {
         Load.Loading -> LoadingBox()
         is Load.Err -> ErrorBox(l.message, state.retry)
@@ -197,8 +205,9 @@ private fun AnimeRow(
                 title = a.titles().shown(),
                 imageUrl = a.imageUrl,
                 onClick = { onOpenAnime(a.malId) },
+                onLongClick = a.titles().shown().let { t -> { animeMenu(MenuTarget(a.malId, t, a)) } },
                 width = DISCOVER_CARD_WIDTH,
-                badge = if (showType && a.type != null) CardBadge(a.type) else null,
+                type = a.type,
                 bottomBadge = entry?.let { ListStatus.of(it.status).let { s -> CardBadge(s.label, Kanbu.statusColor(s)) } },
                 score = formatScore(a.score),
             )
@@ -217,7 +226,7 @@ private fun GenresTab(onOpenAnime: (Int) -> Unit, onOpenList: (String, String) -
         item(key = "h-genres") { GroupHeader("Genres") }
         items(GENRES, key = { "g-$it" }) { genre ->
             val state = rememberLoad("genre", genre) { app.catalog.byGenre(genre).distinctBy { it.malId } }
-            SectionCard(genre, link = "View All", onLink = { onOpenList("genre", genre) }) {
+            SectionCard(genre, titleSize = DISCOVER_HEADING, link = "View All", onLink = { onOpenList("genre", genre) }) {
                 AnimeRow(state, onList, onOpenAnime, showType = true)
             }
         }
@@ -225,7 +234,7 @@ private fun GenresTab(onOpenAnime: (Int) -> Unit, onOpenList: (String, String) -
             item(key = "h-$group") { GroupHeader(group) }
             items(tags, key = { "t-$it" }) { tag ->
                 val state = rememberLoad("tag", tag) { app.catalog.byTag(tag).distinctBy { it.malId } }
-                SectionCard(tag, link = "View All", onLink = { onOpenList("tag", tag) }) {
+                SectionCard(tag, titleSize = DISCOVER_HEADING, link = "View All", onLink = { onOpenList("tag", tag) }) {
                     AnimeRow(state, onList, onOpenAnime, showType = true)
                 }
             }
@@ -243,7 +252,7 @@ private fun RetroTab(onOpenAnime: (Int) -> Unit, onOpenList: (String, String) ->
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 6.dp)) {
         items(DECADES, key = { "d-$it" }) { decade ->
             val state = rememberLoad("decade", decade) { app.catalog.decade(decade).distinctBy { it.malId } }
-            SectionCard("${decade}s", link = "View All", onLink = { onOpenList("decade", decade.toString()) }) {
+            SectionCard("${decade}s", titleSize = DISCOVER_HEADING, link = "View All", onLink = { onOpenList("decade", decade.toString()) }) {
                 AnimeRow(state, onList, onOpenAnime, showType = true)
             }
         }
@@ -266,24 +275,29 @@ private fun CategoriesTab(onOpenList: (String, String) -> Unit) {
     }
 }
 
+/** Section titles on Discover: a step down from the 22sp used elsewhere. */
+private val DISCOVER_HEADING = 19.sp
+
 @Composable
 private fun GroupHeader(text: String) {
     Text(
-        text.uppercase(), color = Kanbu.TextDim, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp,
+        text.uppercase(), color = Kanbu.TextDim, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.5.sp,
         modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 4.dp),
     )
 }
 
 @Composable
 fun AnimeGrid(list: List<Anime>, library: Map<Int, LibraryEntry>, onOpenAnime: (Int) -> Unit) {
+    val animeMenu = rememberAnimeMenu(AnimeMenuKind.BROWSE, onOpenAnime)
     CardGrid(list, key = { it.malId }) { anime ->
         val entry = library[anime.malId]
         CoverCard(
             title = anime.titles().shown(),
             imageUrl = anime.imageUrl,
             onClick = { onOpenAnime(anime.malId) },
+            onLongClick = anime.titles().shown().let { t -> { animeMenu(MenuTarget(anime.malId, t, anime)) } },
             width = null,
-            badge = anime.type?.let { CardBadge(it) },
+            type = anime.type,
             bottomBadge = entry?.let { ListStatus.of(it.status).let { s -> CardBadge(s.label, Kanbu.statusColor(s)) } },
             score = formatScore(anime.score),
         )
@@ -336,6 +350,7 @@ fun AnimeListScreen(kind: String, arg: String, onBack: () -> Unit, onOpenAnime: 
 /** "View all" from an anime page's Recommendations: a grid that keeps fetching pages, skipping shows you've completed. */
 @Composable
 fun AnimeRecsScreen(animeId: Int, onBack: () -> Unit, onOpenAnime: (Int) -> Unit) {
+    val animeMenu = rememberAnimeMenu(AnimeMenuKind.BROWSE, onOpenAnime)
     val context = LocalContext.current
     val app = remember { context.appContainer() }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -407,6 +422,8 @@ fun AnimeRecsScreen(animeId: Int, onBack: () -> Unit, onOpenAnime: (Int) -> Unit
                     title = rec.entry.titles().shown(),
                     imageUrl = rec.entry.imageUrl,
                     onClick = { onOpenAnime(rec.entry.malId) },
+                    onLongClick = rec.entry.titles().shown().let { t -> { animeMenu(MenuTarget(rec.entry.malId, t)) } },
+                    type = rec.entry.type,
                     width = null,
                     bottomBadge = entry?.let { ListStatus.of(it.status).let { s -> CardBadge(s.label, Kanbu.statusColor(s)) } },
                 )
@@ -418,6 +435,7 @@ fun AnimeRecsScreen(animeId: Int, onBack: () -> Unit, onOpenAnime: (Int) -> Unit
 /** "View All" from Discover's Recently Released: two weeks of new episodes, newest first, loading more as you scroll. */
 @Composable
 fun RecentlyAiredScreen(onBack: () -> Unit, onOpenAnime: (Int) -> Unit) {
+    val animeMenu = rememberAnimeMenu(AnimeMenuKind.BROWSE, onOpenAnime)
     val context = LocalContext.current
     val app = remember { context.appContainer() }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -463,8 +481,10 @@ fun RecentlyAiredScreen(onBack: () -> Unit, onOpenAnime: (Int) -> Unit) {
                     title = ep.anime.titles().shown(),
                     imageUrl = ep.anime.imageUrl,
                     onClick = { onOpenAnime(ep.anime.malId) },
+                    onLongClick = ep.anime.titles().shown().let { t -> { animeMenu(MenuTarget(ep.anime.malId, t, ep.anime)) } },
                     width = null,
                     badge = CardBadge(timeAgo(ep.airedAt)),
+                    type = ep.anime.type,
                     footer = "EP ${ep.episode}",
                 )
             }
@@ -486,6 +506,7 @@ private fun PagingFooter(loading: Boolean, failed: Boolean, onRetry: () -> Unit)
 /** Genre and tag lists: starts from the first page and fetches the next AniList page as you near the bottom. */
 @Composable
 private fun PagedAnimeGrid(first: List<Anime>, kind: String, arg: String, library: Map<Int, LibraryEntry>, onOpenAnime: (Int) -> Unit) {
+    val animeMenu = rememberAnimeMenu(AnimeMenuKind.BROWSE, onOpenAnime)
     val context = LocalContext.current
     val app = remember { context.appContainer() }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -533,8 +554,9 @@ private fun PagedAnimeGrid(first: List<Anime>, kind: String, arg: String, librar
             title = anime.titles().shown(),
             imageUrl = anime.imageUrl,
             onClick = { onOpenAnime(anime.malId) },
+            onLongClick = anime.titles().shown().let { t -> { animeMenu(MenuTarget(anime.malId, t, anime)) } },
             width = null,
-            badge = anime.type?.let { CardBadge(it) },
+            type = anime.type,
             bottomBadge = entry?.let { ListStatus.of(it.status).let { s -> CardBadge(s.label, Kanbu.statusColor(s)) } },
             score = formatScore(anime.score),
         )

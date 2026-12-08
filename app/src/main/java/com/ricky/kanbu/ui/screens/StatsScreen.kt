@@ -1,5 +1,8 @@
 package com.ricky.kanbu.ui.screens
 
+import com.ricky.kanbu.ui.components.MenuTarget
+import com.ricky.kanbu.ui.components.AnimeMenuKind
+import com.ricky.kanbu.ui.components.rememberAnimeMenu
 import com.ricky.kanbu.ui.components.ScoreBarChart
 import com.ricky.kanbu.data.titles
 import com.ricky.kanbu.ui.components.shown
@@ -262,6 +265,7 @@ private fun BarRow(label: String, count: Int, fraction: Float, color: Color) {
 /** Your shows with one score; score 0 lists the ones started but not scored. */
 @Composable
 fun ScoredShowsScreen(score: Int, onBack: () -> Unit, onOpenAnime: (Int) -> Unit) {
+    val animeMenu = rememberAnimeMenu(AnimeMenuKind.LIBRARY, onOpenAnime)
     val context = LocalContext.current
     val app = remember { context.appContainer() }
     val library by app.library.observeAll().collectAsState(initial = emptyList())
@@ -277,11 +281,12 @@ fun ScoredShowsScreen(score: Int, onBack: () -> Unit, onOpenAnime: (Int) -> Unit
                     title = e.titles().shown(),
                     imageUrl = e.imageUrl,
                     onClick = { onOpenAnime(e.animeId) },
+                    onLongClick = e.titles().shown().let { t -> { animeMenu(MenuTarget(e.animeId, t)) } },
                     width = null,
-                    badge = e.type?.let { CardBadge(it) },
+                    type = e.type,
                     bottomBadge = CardBadge(status.label, Kanbu.statusColor(status)),
                     score = e.score.takeIf { it > 0 }?.toString(),
-                    footer = "${e.watched}/${e.totalEpisodes?.takeIf { it > 0 } ?: "?"}",
+                    footer = com.ricky.kanbu.ui.components.episodeFooter(e.watched, e.totalEpisodes),
                 )
             }
         }

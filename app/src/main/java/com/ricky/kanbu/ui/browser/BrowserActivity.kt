@@ -1,5 +1,23 @@
 package com.ricky.kanbu.ui.browser
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.shadow
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowUpward
+import com.ricky.kanbu.ui.components.KanbuToggle
+import com.ricky.kanbu.ui.components.OptionsSheetRow
+import com.ricky.kanbu.ui.components.OptionsSheetWindow
+import com.ricky.kanbu.ui.components.OptionItem
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -85,6 +103,44 @@ class BrowserActivity : ComponentActivity() {
         private const val EXTRA_URL = "url"
         private const val PREFS = "browser"
         private const val KEY_ADBLOCK = "adblock"
+        private const val KEY_ASK_PLAYBACK = "ask_playback"
+        private const val KEY_AUTO_KANBU = "auto_play_in_kanbu"
+        /** Reports HLS playlists by content, whatever their address: fetch and XHR responses starting with #EXTM3U. */
+        private val MEDIA_HOOK_JS = """
+            (function () {
+              if (window.__kanbuMedia) return; window.__kanbuMedia = 1;
+              function report(u) {
+                try { kanbuMedia.postMessage(JSON.stringify({ u: new URL(u, location.href).href, r: location.href })); } catch (e) {}
+              }
+              function isPlaylist(t) { return typeof t === 'string' && t.slice(0, 7) === '#EXTM3U'; }
+              var origFetch = window.fetch;
+              if (origFetch) window.fetch = function () {
+                return origFetch.apply(this, arguments).then(function (res) {
+                  try {
+                    var type = (res.headers.get('content-type') || '').toLowerCase();
+                    var len = parseInt(res.headers.get('content-length') || '0', 10);
+                    // Playlists are small text; skip video segments and images.
+                    if (type.indexOf('mpegurl') >= 0) report(res.url);
+                    else if (!/video|audio|image|font|mp2t/.test(type) && (!len || len < 300000))
+                      res.clone().text().then(function (t) { if (isPlaylist(t)) report(res.url); }).catch(function () {});
+                  } catch (e) {}
+                  return res;
+                });
+              };
+              var open = XMLHttpRequest.prototype.open;
+              XMLHttpRequest.prototype.open = function () {
+                this.addEventListener('load', function () {
+                  try {
+                    if ((this.responseType === '' || this.responseType === 'text') && isPlaylist(this.responseText)) report(this.responseURL);
+                  } catch (e) {}
+                });
+                return open.apply(this, arguments);
+              };
+            })();
+        """.trimIndent()
+
+        /** Waits this long after a video is found before auto-opening it, so the page's subtitles are caught too. */
+        private const val AUTO_OPEN_DELAY_MS = 1500L
         private val MEDIA_EXT = listOf(".m3u8", ".mp4", ".webm", ".mkv", ".vtt", ".srt", ".ass")
         private val PROXY_PARAMS = listOf("url", "u", "src", "file")
 
@@ -250,7 +306,8 @@ class BrowserActivity : ComponentActivity() {
             domStorageEnabled = true
             databaseEnabled = true
             cacheMode = WebSettings.LOAD_DEFAULT
-            mediaPlaybackRequiresUserGesture = false
+            // "Ask For Playback" in the menu: videos wait for a tap instead of starting on their own.
+            mediaPlaybackRequiresUserGesture = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_ASK_PLAYBACK, false)
             loadWithOverviewMode = true
             useWideViewPort = true
             builtInZoomControls = true
@@ -276,6 +333,12 @@ class BrowserActivity : ComponentActivity() {
                 }
                 WebViewCompat.addDocumentStartJavaScript(this, tapJs("kanbuNav.postMessage(String(u))"), setOf("*"))
                 navGuard = true
+                // Streams whose address doesn't say what they are (embedded players, proxies, disguised playlists):
+                // the page reports any response that is an HLS playlist, from every frame.
+                WebViewCompat.addWebMessageListener(this, "kanbuMedia", setOf("*")) { _, message, _, _, _ ->
+                    message.data?.let(::onMediaReport)
+                }
+                WebViewCompat.addDocumentStartJavaScript(this, MEDIA_HOOK_JS, setOf("*"))
             }
         }
         if (!navGuard) {
@@ -329,6 +392,7 @@ class BrowserActivity : ComponentActivity() {
             caughtSubs.clear()
             videoFound = false
             videoBarDismissed = false
+            autoOpenScheduled = false
             legacyTapJs?.let { view.evaluateJavascript(it, null) }
         }
 
@@ -487,10 +551,36 @@ class BrowserActivity : ComponentActivity() {
         return inner?.takeIf { p -> MEDIA_EXT.any { p.endsWith(it) } } ?: own
     }
 
+    /** A playlist the page loaded, found by its contents: {"u": playlist URL, "r": the frame it was loaded from}. */
+    private fun onMediaReport(json: String) {
+        val o = runCatching { org.json.JSONObject(json) }.getOrNull() ?: return
+        val url = o.optString("u").takeIf { it.startsWith("http") } ?: return
+        if (caughtVideo?.hls == true) return
+        val referer = o.optString("r").takeIf { it.startsWith("http") }
+        val headers = buildMap {
+            referer?.let {
+                put("Referer", it)
+                Uri.parse(it).let { r -> put("Origin", "${r.scheme}://${r.host}") }
+            }
+        }
+        offerVideo(CaughtVideo(url, headers, hls = true))
+    }
+
     private fun offerVideo(video: CaughtVideo) {
         caughtVideo = video
-        runOnUiThread { videoFound = true }
+        runOnUiThread {
+            videoFound = true
+            // "Auto Play in Kanbu" on: no bar to tap, the video goes straight to Kanbu's player (once per page).
+            if (autoPlayInKanbu && !autoOpenScheduled) {
+                autoOpenScheduled = true
+                val page = pageUrl
+                window.decorView.postDelayed({ if (pageUrl == page && caughtVideo != null && !isFinishing) playInKanbu() }, AUTO_OPEN_DELAY_MS)
+            }
+        }
     }
+
+    private var autoOpenScheduled = false
+    private val autoPlayInKanbu: Boolean get() = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_AUTO_KANBU, false)
 
     /** Opens the caught video in Kanbu's player; closing the player comes back to this page. */
     private fun playInKanbu() {
@@ -526,15 +616,46 @@ class BrowserActivity : ComponentActivity() {
     @Composable
     private fun BrowserMenu(web: WebView) {
         var open by remember { mutableStateOf(false) }
-        Box {
-            IconButton(onClick = { open = true }) { Icon(Icons.Filled.MoreVert, "More", tint = Kanbu.Text) }
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = Kanbu.CardRaised) {
-                if (videoFound) MenuItem("Play video in Kanbu", Icons.Filled.PlayCircle) { open = false; playInKanbu() }
-                MenuItem("Open in browser", Icons.Filled.OpenInBrowser) { open = false; openExternally(pageUrl) }
-                MenuItem("Clear cache", Icons.Outlined.DeleteSweep) { open = false; clearCache(web) }
-                MenuItem("Clear history", Icons.Filled.History, enabled = canGoBack) { open = false; clearHistory(web) }
-            }
+        var askPlayback by remember { mutableStateOf(getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_ASK_PLAYBACK, false)) }
+        var autoKanbu by remember { mutableStateOf(autoPlayInKanbu) }
+        IconButton(onClick = { open = true }) { Icon(Icons.Filled.MoreVert, "More", tint = Kanbu.Text) }
+        if (!open) return
+        val items = buildList {
+            if (videoFound) add(OptionItem(Icons.Filled.PlayCircle, "Play Video in Kanbu", accent = true, gapAfter = true) { playInKanbu() })
+            add(OptionItem(Icons.Filled.Refresh, "Refresh") { web.reload() })
+            add(OptionItem(Icons.Filled.ArrowUpward, "Scroll To Top") { web.evaluateJavascript("window.scrollTo(0,0)", null); web.scrollTo(0, 0) })
+            add(OptionItem(Icons.AutoMirrored.Filled.ArrowBack, "Navigate Back") { if (web.canGoBack()) web.goBack() })
+            add(OptionItem(Icons.AutoMirrored.Filled.ArrowForward, "Navigate Forward") { if (web.canGoForward()) web.goForward() })
+            add(OptionItem(Icons.Filled.ContentCopy, "Copy to Clipboard") { copyUrl() })
+            add(OptionItem(Icons.Filled.Share, "Share Url") { shareUrl() })
+            add(OptionItem(Icons.Filled.Public, "Open in Browser", gapAfter = true) { openExternally(pageUrl) })
+            add(OptionItem(Icons.Outlined.DeleteSweep, "Clear Cache") { clearCache(web) })
+            if (canGoBack) add(OptionItem(Icons.Filled.History, "Clear History") { clearHistory(web) })
         }
+        OptionsSheetWindow(items, onDismiss = { open = false }, footer = {
+            OptionsSheetRow(null, "Auto Play in Kanbu", "Open detected videos in Kanbu's player", onClick = {
+                autoKanbu = !autoKanbu
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_AUTO_KANBU, autoKanbu).apply()
+                if (autoKanbu && videoFound) { open = false; playInKanbu() }
+            }) { KanbuToggle(autoKanbu, onCheckedChange = null) }
+            OptionsSheetRow(null, "Ask For Playback", "Don't start videos automatically", onClick = {
+                askPlayback = !askPlayback
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_ASK_PLAYBACK, askPlayback).apply()
+                web.settings.mediaPlaybackRequiresUserGesture = askPlayback
+            }) { KanbuToggle(askPlayback, onCheckedChange = null) }
+            OptionsSheetRow(Icons.Filled.Close, "Close Browser", onClick = { open = false; finish() })
+        })
+    }
+
+    private fun copyUrl() {
+        (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+            .setPrimaryClip(android.content.ClipData.newPlainText("URL", pageUrl))
+        Toast.makeText(this, "Link copied", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun shareUrl() {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, pageUrl)
+        runCatching { startActivity(Intent.createChooser(send, "Share")) }
     }
 
     @Composable
@@ -576,7 +697,7 @@ class BrowserActivity : ComponentActivity() {
                     )
                 }
                 blocked?.let { BlockedNotice(it, web) }
-                if (videoFound && !videoBarDismissed) VideoFoundBar()
+                if (videoFound && !videoBarDismissed && !autoPlayInKanbu) VideoFoundBar()
                 AndroidView(factory = { swipe!! }, modifier = Modifier.fillMaxWidth().weight(1f))
             }
             customView?.let { v ->
@@ -620,17 +741,33 @@ class BrowserActivity : ComponentActivity() {
 
     @Composable
     private fun VideoFoundBar() {
+        // Hard to miss: a raised blue card with a pulsing play icon and a solid button.
+        val pulse = androidx.compose.animation.core.rememberInfiniteTransition(label = "video-found")
+        val scale by pulse.animateFloat(
+            1f, 1.18f,
+            androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(700), androidx.compose.animation.core.RepeatMode.Reverse),
+            label = "pulse",
+        )
         Row(
-            Modifier.fillMaxWidth().background(Kanbu.Card).padding(start = 16.dp, end = 4.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)
+                .shadow(10.dp, RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(12.dp))
+                .background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Kanbu.Accent, Color(0xFF1565C0))))
+                .clickable { playInKanbu() }
+                .padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Filled.PlayCircle, null, tint = Kanbu.Accent, modifier = Modifier.size(20.dp))
+            Icon(Icons.Filled.PlayCircle, null, tint = Color.White, modifier = Modifier.size(30.dp).graphicsLayer { scaleX = scale; scaleY = scale })
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Text("Video detected", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text("Watch it in Kanbu's player, ad-free", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp, maxLines = 1)
+            }
             Text(
-                "Video found on this page", color = Kanbu.Text, fontSize = 13.sp, maxLines = 1,
-                modifier = Modifier.weight(1f).padding(start = 10.dp),
+                "PLAY", color = Kanbu.Accent, fontSize = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp,
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color.White).clickable { playInKanbu() }
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
             )
-            TextButton(onClick = { playInKanbu() }) { Text("Play in Kanbu", color = Kanbu.Accent) }
-            IconButton(onClick = { videoBarDismissed = true }) { Icon(Icons.Filled.Close, "Dismiss", tint = Kanbu.TextDim, modifier = Modifier.size(18.dp)) }
+            IconButton(onClick = { videoBarDismissed = true }) { Icon(Icons.Filled.Close, "Dismiss", tint = Color.White, modifier = Modifier.size(18.dp)) }
         }
     }
 
