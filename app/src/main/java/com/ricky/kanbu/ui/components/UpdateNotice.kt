@@ -30,13 +30,13 @@ import com.ricky.kanbu.data.update.AppUpdate
 import com.ricky.kanbu.ui.theme.Kanbu
 import kotlinx.coroutines.launch
 
-/** Checks for a new Kanbu release on launch and offers to install it. */
+/** Checks for a new Kanbu release each time the app opens and offers to install it. */
 @Composable
 fun UpdateNotice() {
     val context = LocalContext.current
     val updater = remember { context.appContainer().updater }
     var update by remember { mutableStateOf<AppUpdate?>(null) }
-    LaunchedEffect(Unit) { update = updater.check() }
+    LaunchedEffect(Unit) { update = updater.check(minIntervalMs = com.ricky.kanbu.data.update.AppUpdater.LAUNCH_INTERVAL_MS) }
     update?.let { UpdateDialog(it, onClose = { update = null }) }
 }
 

@@ -2,6 +2,9 @@
 
 package com.ricky.kanbu.ui.screens
 
+import com.ricky.kanbu.ui.components.swipeTabs
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.material3.CircularProgressIndicator
 import com.ricky.kanbu.ui.components.MenuTarget
 import com.ricky.kanbu.ui.components.AnimeMenuKind
 import com.ricky.kanbu.ui.components.rememberAnimeMenu
@@ -218,12 +221,20 @@ private fun DetailContent(
     }
     val setDraft = { e: LibraryEntry -> app.pendingEdits.set(anime.malId, PendingEdits.Edit(e)) }
     val clearDraft = { app.pendingEdits.set(anime.malId, null) }
+    // Spinner on the Update button while saving; kept up at least briefly so the save is visible.
+    var updating by remember { mutableStateOf(false) }
     val applyDraft: () -> Unit = {
         pending?.let { p ->
-            scope.launch {
-                val d = p.entry
-                if (d == null) { if (saved != null) app.library.remove(anime.malId) } else app.library.applyEdit(saved, d)
-                clearDraft()
+            if (!updating) scope.launch {
+                updating = true
+                val started = System.currentTimeMillis()
+                runCatching {
+                    val d = p.entry
+                    if (d == null) { if (saved != null) app.library.remove(anime.malId) } else app.library.applyEdit(saved, d)
+                    clearDraft()
+                }
+                kotlinx.coroutines.delay((600 - (System.currentTimeMillis() - started)).coerceAtLeast(0))
+                updating = false
             }
         }
     }
@@ -302,244 +313,247 @@ private fun DetailContent(
             },
         )
         KanbuTabs(listOf("Main", "Notes (${notes.size})", "Characters", "Songs", "News", "Videos"), tab, { tab = it })
+        // Swipe sideways on the content to change tab.
+        Column(Modifier.fillMaxSize().swipeTabs(6, tab) { tab = it }) {
 
-        when (tab) {
-            0 -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 5.dp, bottom = 24.dp)) {
-                item {
-                    val current = entry
-                    StatusRow(
-                        current,
-                        bookmarked = bookmarks.any { it.malId == anime.malId },
-                        onStatus = { dialog = DialogKind.STATUS },
-                        onProgress = { dialog = if (current == null) DialogKind.STATUS else DialogKind.PROGRESS },
-                        onScore = { dialog = if (current == null) DialogKind.STATUS else DialogKind.SCORE },
-                        onBookmark = { app.settings.toggleBookmark(anime) },
-                    )
-                    if (current != null && anime.streaming.isEmpty() && debridServices.isEmpty()) {
-                        PlusOneRow(current) { setDraft(app.library.withProgress(current, current.watched + 1)) }
-                    }
-                    if (unsaved && pickedSite == null && pickedDebrid == null) {
-                        UpdateButton(Modifier.padding(start = 7.dp, end = 7.dp, top = 8.dp), applyDraft)
-                    }
-                }
-                if (!loggedIn) item {
-                    Column(
-                        Modifier.padding(horizontal = 7.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(4.dp))
-                            .background(Kanbu.Warning).clickable(onClick = onSettings).padding(16.dp),
-                    ) {
-                        Text("Sign in with MyAnimeList", color = Kanbu.OnWarning, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            "Signed in, Kanbu keeps your list in sync with MyAnimeList, and your notes and favorite characters on all your devices.",
-                            color = Kanbu.OnWarning, fontSize = 16.sp, fontWeight = FontWeight.Medium, lineHeight = 22.sp,
+            when (tab) {
+                0 -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 5.dp, bottom = 24.dp)) {
+                    item {
+                        val current = entry
+                        StatusRow(
+                            current,
+                            bookmarked = bookmarks.any { it.malId == anime.malId },
+                            onStatus = { dialog = DialogKind.STATUS },
+                            onProgress = { dialog = if (current == null) DialogKind.STATUS else DialogKind.PROGRESS },
+                            onScore = { dialog = if (current == null) DialogKind.STATUS else DialogKind.SCORE },
+                            onBookmark = { app.settings.toggleBookmark(anime) },
                         )
+                        if (current != null && anime.streaming.isEmpty() && debridServices.isEmpty()) {
+                            PlusOneRow(current) { setDraft(app.library.withProgress(current, current.watched + 1)) }
+                        }
+                        if (pickedSite == null && pickedDebrid == null) {
+                            UpdateButton(Modifier.padding(start = 7.dp, end = 7.dp, top = 8.dp), unsaved, updating, pending, applyDraft)
+                        }
                     }
-                }
-                // Watch: a streaming site (opens its app if installed) or a debrid service (plays the next episode in Kanbu).
-                if (pickedSite != null || pickedDebrid != null) item {
-                    val total = anime.episodes?.takeIf { it > 0 }
-                    val next = ((entry?.watched ?: 0) + 1).let { n -> if (total != null) n.coerceAtMost(total) else n }
-                    SectionCard(
-                        "Watch", horizontalMargin = 7.dp,
-                        link = if (allSites.size + debridServices.size > 1) "Pick a different site" else null,
-                        onLink = { dialog = DialogKind.SITES },
-                    ) {
-                        Row(Modifier.padding(horizontal = 7.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                            Button(
-                                onClick = {
-                                    if (pickedDebrid != null) { app.episodes.service = pickedDebrid.name; playEpisode = next }
-                                    else pickedSite?.let(openSite)
-                                },
-                                modifier = Modifier.weight(1f).height(56.dp),
-                                shape = RoundedCornerShape(4.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = Kanbu.Primary, contentColor = Color.White),
-                            ) {
-                                Icon(Icons.Filled.PlayArrow, null, tint = Color.Black)
+                    if (!loggedIn) item {
+                        Column(
+                            Modifier.padding(horizontal = 7.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(4.dp))
+                                .background(Kanbu.Warning).clickable(onClick = onSettings).padding(16.dp),
+                        ) {
+                            Text("Sign in with MyAnimeList", color = Kanbu.OnWarning, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                "Signed in, Kanbu keeps your list in sync with MyAnimeList, and your notes and favorite characters on all your devices.",
+                                color = Kanbu.OnWarning, fontSize = 16.sp, fontWeight = FontWeight.Medium, lineHeight = 22.sp,
+                            )
+                        }
+                    }
+                    // Watch: a streaming site (opens its app if installed) or a debrid service (plays the next episode in Kanbu).
+                    if (pickedSite != null || pickedDebrid != null) item {
+                        val total = anime.episodes?.takeIf { it > 0 }
+                        val next = ((entry?.watched ?: 0) + 1).let { n -> if (total != null) n.coerceAtMost(total) else n }
+                        SectionCard(
+                            "Watch", horizontalMargin = 7.dp,
+                            link = if (allSites.size + debridServices.size > 1) "Pick a different site" else null,
+                            onLink = { dialog = DialogKind.SITES },
+                        ) {
+                            Row(Modifier.padding(horizontal = 7.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Button(
+                                    onClick = {
+                                        if (pickedDebrid != null) { app.episodes.service = pickedDebrid.name; playEpisode = next }
+                                        else pickedSite?.let(openSite)
+                                    },
+                                    modifier = Modifier.weight(1f).height(56.dp),
+                                    shape = RoundedCornerShape(4.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Kanbu.Primary, contentColor = Color.White),
+                                ) {
+                                    Icon(Icons.Filled.PlayArrow, null, tint = Color.Black)
+                                    Text(
+                                        if (pickedDebrid != null) "EP $next · ${pickedDebrid.label.uppercase()}" else pickedSite!!.name.uppercase(),
+                                        fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp, fontSize = 15.sp,
+                                        textAlign = TextAlign.Center, modifier = Modifier.weight(1f), maxLines = 1,
+                                    )
+                                }
+                                val current = entry
+                                if (current != null) {
+                                    Button(
+                                        onClick = { setDraft(app.library.withProgress(current, current.watched + 1)) },
+                                        modifier = Modifier.width(88.dp).height(56.dp),
+                                        shape = RoundedCornerShape(4.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = Kanbu.Secondary, contentColor = Color.White),
+                                    ) { Text("+1", fontWeight = FontWeight.Bold, fontSize = 16.sp) }
+                                }
+                            }
+                            UpdateButton(Modifier.padding(start = 7.dp, end = 7.dp, top = 8.dp), unsaved, updating, pending, applyDraft)
+                        }
+                    }
+                    if (anime.genres.isNotEmpty()) item {
+                        SectionCard("Genres", horizontalMargin = 7.dp) {
+                            FlowRow(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                anime.genres.forEach { g -> OutlineChip(g.name, { onOpenGenre(g.name) }, small = true) }
+                            }
+                        }
+                    }
+                    anime.synopsis?.takeIf { it.isNotBlank() }?.let { synopsis ->
+                        item {
+                            var open by rememberSaveable { mutableStateOf(false) }
+                            SectionCard("Synopsis", horizontalMargin = 7.dp, link = if (open) "Show less" else "Read more", onLink = { open = !open }) {
                                 Text(
-                                    if (pickedDebrid != null) "EP $next · ${pickedDebrid.label.uppercase()}" else pickedSite!!.name.uppercase(),
-                                    fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp, fontSize = 15.sp,
-                                    textAlign = TextAlign.Center, modifier = Modifier.weight(1f), maxLines = 1,
+                                    synopsis, color = Kanbu.Text, fontSize = 15.sp, lineHeight = 22.sp,
+                                    maxLines = if (open) Int.MAX_VALUE else 5, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 12.dp).clickable { open = !open },
                                 )
                             }
-                            val current = entry
-                            if (current != null) {
-                                Button(
-                                    onClick = { setDraft(app.library.withProgress(current, current.watched + 1)) },
-                                    modifier = Modifier.width(88.dp).height(56.dp),
-                                    shape = RoundedCornerShape(4.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = Kanbu.Secondary, contentColor = Color.White),
-                                ) { Text("+1", fontWeight = FontWeight.Bold, fontSize = 16.sp) }
+                        }
+                    }
+                    item {
+                        SectionCard("More Info", horizontalMargin = 7.dp) {
+                            Column(Modifier.padding(horizontal = 12.dp)) {
+                                infoRows(anime).forEach { (k, v) ->
+                                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                        Text(k, color = Kanbu.TextDim, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(end = 16.dp))
+                                        if (k == "Studio" || k == "Studios") {
+                                            FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
+                                                anime.studios.forEach { st ->
+                                                    Text(st.name, color = Kanbu.Accent, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                                                        textDecoration = TextDecoration.Underline, modifier = Modifier.clickable { onOpenStudio(st.name) })
+                                                }
+                                            }
+                                        } else {
+                                            Text(v, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                                if (anime.scoreDistribution.any { it > 0 }) {
+                                    Spacer(Modifier.height(16.dp))
+                                    Text("Score Distribution", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                    val votes = anime.scoreDistribution.sum()
+                                    val yours = entry?.score?.takeIf { it > 0 }
+                                    Text(
+                                        "%,d AniList ratings".format(votes) + (yours?.let { " · yours: $it" } ?: ""),
+                                        color = Kanbu.TextDim, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                                    )
+                                    Spacer(Modifier.height(8.dp))
+                                    ScoreBarChart(anime.scoreDistribution, height = 240.dp, highlight = yours)
+                                }
                             }
                         }
-                        if (unsaved) UpdateButton(Modifier.padding(start = 7.dp, end = 7.dp, top = 8.dp), applyDraft)
                     }
-                }
-                if (anime.genres.isNotEmpty()) item {
-                    SectionCard("Genres", horizontalMargin = 7.dp) {
-                        FlowRow(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            anime.genres.forEach { g -> OutlineChip(g.name, { onOpenGenre(g.name) }, small = true) }
+                    item {
+                        SectionCard("Info", horizontalMargin = 7.dp) {
+                            val facts = listOfNotNull(
+                                anime.type,
+                                anime.episodes?.let { "$it episodes" },
+                                anime.status,
+                                anime.season?.let { s -> "${s.replaceFirstChar { it.uppercase() }} ${anime.year ?: ""}".trim() },
+                            ).joinToString(" · ")
+                            if (facts.isNotBlank()) Text(facts, color = Kanbu.Text, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 12.dp))
+                            anime.broadcast?.string?.takeIf { anime.airing }?.let {
+                                Text(it, color = Kanbu.Accent, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
+                            }
+                            Spacer(Modifier.height(14.dp))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                                PillButton("Discuss", Icons.Filled.Forum, Color(0xFFFF4500)) {
+                                    open("https://www.reddit.com/r/anime/search/?q=${Uri.encode(anime.title)}&restrict_sr=1")
+                                }
+                                PillButton("MyAnimeList", Icons.AutoMirrored.Filled.OpenInNew, Color(0xFF2E51A2)) { open(malUrl) }
+                            }
+                        }
+                    }
+                    item {
+                        SectionCard("Characters", horizontalMargin = 7.dp, link = "View All", onLink = { tab = 2 }) {
+                            CharacterContent(characters) { list ->
+                                LazyRow(contentPadding = PaddingValues(horizontal = 9.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    items(list.take(20), key = { it.character.malId }) { role ->
+                                        CharacterTile(role, role.character.malId in favoriteIds, Modifier.width(110.dp), { onOpenCharacter(role.character.malId, role.character.name, anime.malId) }) { toggleFavorite(role) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (anime.related.isNotEmpty()) item {
+                        SectionCard("Related", horizontalMargin = 7.dp) {
+                            CoverRow(anime.related.sortedBy { relationRank(it.relation) }, key = { it.entry.malId }) { r ->
+                                CoverCard(r.entry.titles().shown(), r.entry.imageUrl, { onOpenAnime(r.entry.malId) }, badge = CardBadge(r.relation), type = r.entry.type,
+                                    onLongClick = r.entry.titles().shown().let { t -> { animeMenu(MenuTarget(r.entry.malId, t)) } })
+                            }
+                        }
+                    }
+                    item {
+                        val l = recommendations.load
+                        val recs = (l as? Load.Ok)?.value?.filterNot { it.entry.malId in completedIds }?.take(15).orEmpty()
+                        if (recs.isNotEmpty()) {
+                            SectionCard("Recommendations", horizontalMargin = 7.dp, link = "View all", onLink = { onOpenRecs(anime.malId) }) {
+                                CoverRow(recs, key = { it.entry.malId }) { rec ->
+                                    CoverCard(rec.entry.titles().shown(), rec.entry.imageUrl, { onOpenAnime(rec.entry.malId) }, type = rec.entry.type,
+                                        onLongClick = rec.entry.titles().shown().let { t -> { animeMenu(MenuTarget(rec.entry.malId, t)) } })
+                                }
+                            }
+                        }
+                    }
+                    anime.studios.firstOrNull()?.let { studio ->
+                        item {
+                            val l = sameStudio.load
+                            if (l is Load.Ok && l.value.isNotEmpty()) {
+                                SectionCard("More from ${studio.name}", horizontalMargin = 7.dp, link = "View all", onLink = { onOpenStudio(studio.name) }) {
+                                    CoverRow(l.value, key = { it.malId }) { a ->
+                                        CoverCard(a.titles().shown(), a.imageUrl, { onOpenAnime(a.malId) }, type = a.type,
+                                            onLongClick = a.titles().shown().let { t -> { animeMenu(MenuTarget(a.malId, t, a)) } })
+                                    }
+                                }
+                            }
                         }
                     }
                 }
-                anime.synopsis?.takeIf { it.isNotBlank() }?.let { synopsis ->
-                    item {
-                        var open by rememberSaveable { mutableStateOf(false) }
-                        SectionCard("Synopsis", horizontalMargin = 7.dp, link = if (open) "Show less" else "Read more", onLink = { open = !open }) {
+
+                1 -> {
+                    // A Summary card, then one card per episode; tap a card to write or edit its note.
+                    val byEpisode = notes.associateBy { it.episode }
+                    val known = anime.episodes?.takeIf { it > 0 }
+                    val count = maxOf(known ?: ((entry?.watched ?: 0) + 1), notes.maxOfOrNull { it.episode } ?: 0, 1)
+                    val edit = { episode: Int -> editingNote = byEpisode[episode] ?: EpisodeNote(anime.malId, anime.title, episode, "", createdAt = 0L); dialog = DialogKind.NOTE }
+                    LazyColumn(
+                        Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = 10.dp, end = 10.dp, bottom = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        item {
                             Text(
-                                synopsis, color = Kanbu.Text, fontSize = 15.sp, lineHeight = 22.sp,
-                                maxLines = if (open) Int.MAX_VALUE else 5, overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 12.dp).clickable { open = !open },
+                                "Notes are private", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 2.dp),
+                            )
+                        }
+                        items((0..count).toList(), key = { "note-$it" }) { ep ->
+                            NoteCard(
+                                title = if (ep == SUMMARY_EPISODE) "Summary" else "Episode $ep",
+                                text = byEpisode[ep]?.text,
+                                onEdit = { edit(ep) },
+                                onDelete = { scope.launch { app.kanon.deleteNote(anime.malId, ep) } },
                             )
                         }
                     }
                 }
-                item {
-                    SectionCard("More Info", horizontalMargin = 7.dp) {
-                        Column(Modifier.padding(horizontal = 12.dp)) {
-                            infoRows(anime).forEach { (k, v) ->
-                                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                                    Text(k, color = Kanbu.TextDim, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(end = 16.dp))
-                                    if (k == "Studio" || k == "Studios") {
-                                        FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
-                                            anime.studios.forEach { st ->
-                                                Text(st.name, color = Kanbu.Accent, fontSize = 14.sp, fontWeight = FontWeight.Medium,
-                                                    textDecoration = TextDecoration.Underline, modifier = Modifier.clickable { onOpenStudio(st.name) })
-                                            }
-                                        }
-                                    } else {
-                                        Text(v, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
-                                    }
-                                }
-                            }
-                            if (anime.scoreDistribution.any { it > 0 }) {
-                                Spacer(Modifier.height(16.dp))
-                                Text("Score Distribution", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                                val votes = anime.scoreDistribution.sum()
-                                val yours = entry?.score?.takeIf { it > 0 }
-                                Text(
-                                    "%,d AniList ratings".format(votes) + (yours?.let { " · yours: $it" } ?: ""),
-                                    color = Kanbu.TextDim, fontSize = 14.sp, fontWeight = FontWeight.Medium,
-                                )
-                                Spacer(Modifier.height(8.dp))
-                                ScoreBarChart(anime.scoreDistribution, height = 240.dp, highlight = yours)
-                            }
-                        }
-                    }
-                }
-                item {
-                    SectionCard("Info", horizontalMargin = 7.dp) {
-                        val facts = listOfNotNull(
-                            anime.type,
-                            anime.episodes?.let { "$it episodes" },
-                            anime.status,
-                            anime.season?.let { s -> "${s.replaceFirstChar { it.uppercase() }} ${anime.year ?: ""}".trim() },
-                        ).joinToString(" · ")
-                        if (facts.isNotBlank()) Text(facts, color = Kanbu.Text, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 12.dp))
-                        anime.broadcast?.string?.takeIf { anime.airing }?.let {
-                            Text(it, color = Kanbu.Accent, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
-                        }
-                        Spacer(Modifier.height(14.dp))
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                            PillButton("Discuss", Icons.Filled.Forum, Color(0xFFFF4500)) {
-                                open("https://www.reddit.com/r/anime/search/?q=${Uri.encode(anime.title)}&restrict_sr=1")
-                            }
-                            PillButton("MyAnimeList", Icons.AutoMirrored.Filled.OpenInNew, Color(0xFF2E51A2)) { open(malUrl) }
-                        }
-                    }
-                }
-                item {
-                    SectionCard("Characters", horizontalMargin = 7.dp, link = "View All", onLink = { tab = 2 }) {
-                        CharacterContent(characters) { list ->
-                            LazyRow(contentPadding = PaddingValues(horizontal = 9.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                items(list.take(20), key = { it.character.malId }) { role ->
-                                    CharacterTile(role, role.character.malId in favoriteIds, Modifier.width(110.dp), { onOpenCharacter(role.character.malId, role.character.name, anime.malId) }) { toggleFavorite(role) }
-                                }
-                            }
-                        }
-                    }
-                }
-                if (anime.related.isNotEmpty()) item {
-                    SectionCard("Related", horizontalMargin = 7.dp) {
-                        CoverRow(anime.related.sortedBy { relationRank(it.relation) }, key = { it.entry.malId }) { r ->
-                            CoverCard(r.entry.titles().shown(), r.entry.imageUrl, { onOpenAnime(r.entry.malId) }, badge = CardBadge(r.relation), type = r.entry.type,
-                                onLongClick = r.entry.titles().shown().let { t -> { animeMenu(MenuTarget(r.entry.malId, t)) } })
-                        }
-                    }
-                }
-                item {
-                    val l = recommendations.load
-                    val recs = (l as? Load.Ok)?.value?.filterNot { it.entry.malId in completedIds }?.take(15).orEmpty()
-                    if (recs.isNotEmpty()) {
-                        SectionCard("Recommendations", horizontalMargin = 7.dp, link = "View all", onLink = { onOpenRecs(anime.malId) }) {
-                            CoverRow(recs, key = { it.entry.malId }) { rec ->
-                                CoverCard(rec.entry.titles().shown(), rec.entry.imageUrl, { onOpenAnime(rec.entry.malId) }, type = rec.entry.type,
-                                    onLongClick = rec.entry.titles().shown().let { t -> { animeMenu(MenuTarget(rec.entry.malId, t)) } })
-                            }
-                        }
-                    }
-                }
-                anime.studios.firstOrNull()?.let { studio ->
-                    item {
-                        val l = sameStudio.load
-                        if (l is Load.Ok && l.value.isNotEmpty()) {
-                            SectionCard("More from ${studio.name}", horizontalMargin = 7.dp, link = "View all", onLink = { onOpenStudio(studio.name) }) {
-                                CoverRow(l.value, key = { it.malId }) { a ->
-                                    CoverCard(a.titles().shown(), a.imageUrl, { onOpenAnime(a.malId) }, type = a.type,
-                                        onLongClick = a.titles().shown().let { t -> { animeMenu(MenuTarget(a.malId, t, a)) } })
-                                }
-                            }
-                        }
-                    }
-                }
-            }
 
-            1 -> {
-                // A Summary card, then one card per episode; tap a card to write or edit its note.
-                val byEpisode = notes.associateBy { it.episode }
-                val known = anime.episodes?.takeIf { it > 0 }
-                val count = maxOf(known ?: ((entry?.watched ?: 0) + 1), notes.maxOfOrNull { it.episode } ?: 0, 1)
-                val edit = { episode: Int -> editingNote = byEpisode[episode] ?: EpisodeNote(anime.malId, anime.title, episode, "", createdAt = 0L); dialog = DialogKind.NOTE }
-                LazyColumn(
-                    Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 10.dp, end = 10.dp, bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    item {
-                        Text(
-                            "Notes are private", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 2.dp),
-                        )
-                    }
-                    items((0..count).toList(), key = { "note-$it" }) { ep ->
-                        NoteCard(
-                            title = if (ep == SUMMARY_EPISODE) "Summary" else "Episode $ep",
-                            text = byEpisode[ep]?.text,
-                            onEdit = { edit(ep) },
-                            onDelete = { scope.launch { app.kanon.deleteNote(anime.malId, ep) } },
-                        )
+                2 -> CharacterContent(characters) { list ->
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(110.dp),
+                        contentPadding = PaddingValues(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        items(list.size, key = { list[it].character.malId }) { i ->
+                            val role = list[i]
+                            CharacterTile(role, role.character.malId in favoriteIds, Modifier.fillMaxWidth(), { onOpenCharacter(role.character.malId, role.character.name, anime.malId) }) { toggleFavorite(role) }
+                        }
                     }
                 }
-            }
-
-            2 -> CharacterContent(characters) { list ->
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(110.dp),
-                    contentPadding = PaddingValues(10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    items(list.size, key = { list[it].character.malId }) { i ->
-                        val role = list[i]
-                        CharacterTile(role, role.character.malId in favoriteIds, Modifier.fillMaxWidth(), { onOpenCharacter(role.character.malId, role.character.name, anime.malId) }) { toggleFavorite(role) }
-                    }
+                3 -> SongsTab(anime.malId) { q -> openInAppBrowser(context, "https://www.youtube.com/results?search_query=" + Uri.encode(q)) }
+                4 -> NewsTab(anime.malId) { url -> openInAppBrowser(context, url) }
+                // YouTube videos play full screen in Kanbu (YouTube's own player); anything else opens outside the app.
+                else -> VideosTab(anime.malId) { url ->
+                    com.ricky.kanbu.ui.browser.YouTubeActivity.intent(context, url)?.let { context.startActivity(it) } ?: open(url)
                 }
-            }
-            3 -> SongsTab(anime.malId) { q -> openInAppBrowser(context, "https://www.youtube.com/results?search_query=" + Uri.encode(q)) }
-            4 -> NewsTab(anime.malId) { url -> openInAppBrowser(context, url) }
-            // YouTube videos play full screen in Kanbu (YouTube's own player); anything else opens outside the app.
-            else -> VideosTab(anime.malId) { url ->
-                com.ricky.kanbu.ui.browser.YouTubeActivity.intent(context, url)?.let { context.startActivity(it) } ?: open(url)
             }
         }
     }
@@ -876,16 +890,45 @@ private fun StatusRow(
     }
 }
 
-/** Saves the waiting status/episode changes; only shown while there are some. */
+/**
+ * Saves the waiting status/episode/score changes. Always shown, the Watch button's height. With changes waiting, its
+ * outline and label pulse blue in a loop until it's pressed (no fill); while saving it spins.
+ */
 @Composable
-private fun UpdateButton(modifier: Modifier, onClick: () -> Unit) {
+private fun UpdateButton(modifier: Modifier, hasChanges: Boolean, updating: Boolean, changeKey: Any?, onClick: () -> Unit) {
+    val pulse = androidx.compose.animation.core.rememberInfiniteTransition(label = "update-pulse")
+    val glow by pulse.animateFloat(
+        initialValue = 0.25f, targetValue = 1f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            androidx.compose.animation.core.tween(650), androidx.compose.animation.core.RepeatMode.Reverse,
+        ),
+        label = "glow",
+    )
+    val waiting = hasChanges && !updating
+    val accent = when {
+        waiting -> Kanbu.Accent.copy(alpha = glow)
+        updating -> Kanbu.Accent
+        else -> Kanbu.Accent.copy(alpha = 0.25f)
+    }
     OutlinedButton(
         onClick = onClick,
+        enabled = waiting,
         modifier = modifier.fillMaxWidth().height(56.dp),
-        shape = RoundedCornerShape(6.dp),
-        border = BorderStroke(2.dp, Kanbu.Accent.copy(alpha = 0.6f)),
-        colors = ButtonDefaults.outlinedButtonColors(containerColor = Kanbu.Card, contentColor = Kanbu.Text),
-    ) { Text("UPDATE", fontWeight = FontWeight.Bold, fontSize = 18.sp, letterSpacing = 2.sp) }
+        shape = RoundedCornerShape(4.dp),
+        border = BorderStroke(2.dp, accent),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = Kanbu.Card, contentColor = androidx.compose.ui.graphics.lerp(Kanbu.Text, Color.White, glow),
+            disabledContainerColor = Kanbu.Card, disabledContentColor = if (updating) Color.White else Kanbu.TextDim,
+        ),
+    ) {
+        if (updating) {
+            CircularProgressIndicator(color = Kanbu.Accent, strokeWidth = 2.5.dp, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(12.dp))
+            Text("UPDATING", fontWeight = FontWeight.Bold, fontSize = 18.sp, letterSpacing = 2.sp)
+        } else {
+            Text("UPDATE", fontWeight = FontWeight.Bold, fontSize = 18.sp, letterSpacing = 2.sp)
+        }
+    }
 }
 
 @Composable

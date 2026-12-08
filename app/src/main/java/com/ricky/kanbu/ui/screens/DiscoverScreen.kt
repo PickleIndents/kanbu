@@ -2,6 +2,7 @@
 
 package com.ricky.kanbu.ui.screens
 
+import com.ricky.kanbu.ui.components.swipeTabs
 import com.ricky.kanbu.ui.components.MenuTarget
 import com.ricky.kanbu.ui.components.AnimeMenuKind
 import com.ricky.kanbu.ui.components.rememberAnimeMenu
@@ -125,12 +126,15 @@ fun DiscoverScreen(
             IconButton(onClick = onSearch) { Icon(Icons.Filled.Search, "Search", tint = Color.White, modifier = Modifier.size(28.dp)) }
         }
         KanbuTabs(listOf("Shows", "Seasonal", "Genres", "Retro", "Categories"), tab, { tab = it })
-        when (tab) {
-            0 -> ShowsTab(onOpenAnime, onOpenList)
-            1 -> SeasonalContent(onOpenAnime)
-            2 -> GenresTab(onOpenAnime, onOpenList)
-            3 -> RetroTab(onOpenAnime, onOpenList)
-            else -> CategoriesTab(onOpenList)
+        // Swipe sideways on the content to change tab.
+        Column(Modifier.fillMaxSize().swipeTabs(5, tab) { tab = it }) {
+            when (tab) {
+                0 -> ShowsTab(onOpenAnime, onOpenList)
+                1 -> SeasonalContent(onOpenAnime)
+                2 -> GenresTab(onOpenAnime, onOpenList)
+                3 -> RetroTab(onOpenAnime, onOpenList)
+                else -> CategoriesTab(onOpenList)
+            }
         }
     }
 }

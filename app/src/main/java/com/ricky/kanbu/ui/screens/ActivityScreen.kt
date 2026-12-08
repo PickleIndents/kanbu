@@ -1,5 +1,6 @@
 package com.ricky.kanbu.ui.screens
 
+import com.ricky.kanbu.ui.components.swipeTabs
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -82,10 +83,13 @@ fun ActivityScreen(onBack: () -> Unit, onOpenAnime: (Int) -> Unit, onSettings: (
         }
         // Yours comes first and opens by default.
         KanbuTabs(listOf("Yours", "Following", "Global"), tab, { tab = it })
-        when (tab) {
-            0 -> YourFeed(onOpenAnime)
-            1 -> FollowingFeed(refresh, onOpenAnime, onSettings)
-            else -> GlobalFeed(refresh, onOpenAnime)
+        // Swipe sideways on the content to change tab.
+        Column(Modifier.fillMaxSize().swipeTabs(3, tab) { tab = it }) {
+            when (tab) {
+                0 -> YourFeed(onOpenAnime)
+                1 -> FollowingFeed(refresh, onOpenAnime, onSettings)
+                else -> GlobalFeed(refresh, onOpenAnime)
+            }
         }
     }
 }

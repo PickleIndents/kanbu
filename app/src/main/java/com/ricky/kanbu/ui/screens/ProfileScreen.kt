@@ -1,5 +1,6 @@
 package com.ricky.kanbu.ui.screens
 
+import androidx.compose.foundation.layout.width
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.border
 import com.ricky.kanbu.ui.components.KanbuToggle
@@ -183,7 +184,16 @@ internal fun CheckForUpdatesButton() {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var checking by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     var found by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<com.ricky.kanbu.data.update.AppUpdate?>(null) }
-    TextButton(enabled = !checking, onClick = {
+    // Same look as the app's other solid buttons (Watch, +1): blue, square-ish, bold caps.
+    androidx.compose.material3.Button(
+        enabled = !checking,
+        modifier = Modifier.fillMaxWidth().height(48.dp),
+        shape = RoundedCornerShape(4.dp),
+        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+            containerColor = Kanbu.Primary, contentColor = Color.White,
+            disabledContainerColor = Kanbu.Primary.copy(alpha = 0.6f), disabledContentColor = Color.White,
+        ),
+        onClick = {
         checking = true
         scope.launch {
             val update = updater.check(force = true)
@@ -191,7 +201,13 @@ internal fun CheckForUpdatesButton() {
             if (update != null) found = update
             else android.widget.Toast.makeText(context, "Kanbu is up to date", android.widget.Toast.LENGTH_SHORT).show()
         }
-    }) { Text(if (checking) "Checking…" else "Check for updates", color = Kanbu.Accent) }
+    }) {
+        if (checking) {
+            androidx.compose.material3.CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(10.dp))
+        }
+        Text(if (checking) "CHECKING" else "CHECK FOR UPDATES", fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp, fontSize = 15.sp)
+    }
     found?.let { com.ricky.kanbu.ui.components.UpdateDialog(it, onClose = { found = null }) }
 }
 

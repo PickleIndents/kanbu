@@ -1,5 +1,6 @@
 package com.ricky.kanbu.ui.screens
 
+import com.ricky.kanbu.ui.components.swipeTabs
 import com.ricky.kanbu.ui.components.MenuTarget
 import com.ricky.kanbu.ui.components.AnimeMenuKind
 import com.ricky.kanbu.ui.components.rememberAnimeMenu
@@ -156,33 +157,36 @@ fun HomeScreen(onOpenAnime: (Int) -> Unit, onSettings: () -> Unit, onSearch: () 
             IconButton(onClick = { sortDialog = true }) { Icon(Icons.AutoMirrored.Filled.Sort, "Sort", tint = Color.White, modifier = Modifier.size(28.dp)) }
         }
         KanbuTabs(titles, tab, { tab = it })
-        ListSearchBar(onSearchList)
+        // Swipe sideways on the content to change tab.
+        Column(Modifier.fillMaxSize().swipeTabs(titles.size, tab) { tab = it }) {
+            ListSearchBar(onSearchList)
 
-        when {
-            all.isEmpty() && !loggedIn -> EmptyState(
-                "",
-                "With a MyAnimeList account you can keep track of what you are watching, receive recommendations and more!",
-                action = "Login",
-                onAction = onSettings,
-            )
-            entries.isEmpty() -> EmptyState("", "Nothing here yet. Shows you mark as ${status.label.lowercase()} show up here.")
-            else -> CardGrid(entries, key = { it.animeId }) { entry ->
-                CoverCard(
-                    title = entry.titles().shown(),
-                    imageUrl = entry.imageUrl,
-                    onClick = { onOpenAnime(entry.animeId) },
-                    onLongClick = entry.titles().shown().let { t -> { animeMenu(MenuTarget(entry.animeId, t)) } },
-                    width = null,
-                    type = entry.type,
-                    bottomBadge = if (entry.airing) CardBadge("Airing", Kanbu.Accent) else null,
-                    score = entry.score.takeIf { it > 0 }?.toString(),
-                    footer = com.ricky.kanbu.ui.components.episodeFooter(entry.watched, entry.totalEpisodes),
-                    dates = dates[entry.animeId]?.takeIf { it.start != null || it.end != null }?.let {
-                        "${com.ricky.kanbu.ui.components.formatYmd(it.start)} - ${com.ricky.kanbu.ui.components.formatYmd(it.end)}"
-                    },
-                    listFooter = listEpisodes(entry, dates[entry.animeId]?.aired),
-                    progress = entry.totalEpisodes?.takeIf { it > 0 }?.let { entry.watched.toFloat() / it },
+            when {
+                all.isEmpty() && !loggedIn -> EmptyState(
+                    "",
+                    "With a MyAnimeList account you can keep track of what you are watching, receive recommendations and more!",
+                    action = "Login",
+                    onAction = onSettings,
                 )
+                entries.isEmpty() -> EmptyState("", "Nothing here yet. Shows you mark as ${status.label.lowercase()} show up here.")
+                else -> CardGrid(entries, key = { it.animeId }) { entry ->
+                    CoverCard(
+                        title = entry.titles().shown(),
+                        imageUrl = entry.imageUrl,
+                        onClick = { onOpenAnime(entry.animeId) },
+                        onLongClick = entry.titles().shown().let { t -> { animeMenu(MenuTarget(entry.animeId, t)) } },
+                        width = null,
+                        type = entry.type,
+                        bottomBadge = if (entry.airing) CardBadge("Airing", Kanbu.Accent) else null,
+                        score = entry.score.takeIf { it > 0 }?.toString(),
+                        footer = com.ricky.kanbu.ui.components.episodeFooter(entry.watched, entry.totalEpisodes),
+                        dates = dates[entry.animeId]?.takeIf { it.start != null || it.end != null }?.let {
+                            "${com.ricky.kanbu.ui.components.formatYmd(it.start)} - ${com.ricky.kanbu.ui.components.formatYmd(it.end)}"
+                        },
+                        listFooter = listEpisodes(entry, dates[entry.animeId]?.aired),
+                        progress = entry.totalEpisodes?.takeIf { it > 0 }?.let { entry.watched.toFloat() / it },
+                    )
+                }
             }
         }
     }

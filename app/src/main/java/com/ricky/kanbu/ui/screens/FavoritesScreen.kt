@@ -2,6 +2,7 @@
 
 package com.ricky.kanbu.ui.screens
 
+import com.ricky.kanbu.ui.components.swipeTabs
 import com.ricky.kanbu.ui.components.OutlinedHeart
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -70,77 +71,80 @@ fun FavoritesScreen(onOpenAnime: (Int) -> Unit, onOpenCharacter: (id: Int, name:
     Column(Modifier.fillMaxSize()) {
         ScreenTitle("Favourites")
         KanbuTabs(listOf("Characters ${favorites.size}", "Notes ${notes.size}", "Most favourited"), tab, { tab = it })
+        // Swipe sideways on the content to change tab.
+        Column(Modifier.fillMaxSize().swipeTabs(3, tab) { tab = it }) {
 
-        when (tab) {
-            0 -> if (favorites.isEmpty()) {
-                EmptyState("No favourite characters yet", "Open any show and tap the heart on a character to keep them here.")
-            } else {
-                CardGrid(favorites, key = { it.characterId }, viewSwitch = false) { fav ->
-                    CharacterCard(
-                        name = fav.name,
-                        subtitle = fav.animeTitle,
-                        imageUrl = fav.imageUrl,
-                        onClick = { onOpenCharacter(fav.characterId, fav.name, fav.animeId) },
-                        badge = {
-                            IconButton(
-                                onClick = { scope.launch { app.kanon.removeFavorite(fav.characterId) } },
-                                modifier = Modifier.padding(4.dp).size(32.dp),
-                            ) { OutlinedHeart(Modifier.size(24.dp), "Remove from favourites") }
-                        },
-                    )
+            when (tab) {
+                0 -> if (favorites.isEmpty()) {
+                    EmptyState("No favourite characters yet", "Open any show and tap the heart on a character to keep them here.")
+                } else {
+                    CardGrid(favorites, key = { it.characterId }, viewSwitch = false) { fav ->
+                        CharacterCard(
+                            name = fav.name,
+                            subtitle = fav.animeTitle,
+                            imageUrl = fav.imageUrl,
+                            onClick = { onOpenCharacter(fav.characterId, fav.name, fav.animeId) },
+                            badge = {
+                                IconButton(
+                                    onClick = { scope.launch { app.kanon.removeFavorite(fav.characterId) } },
+                                    modifier = Modifier.padding(4.dp).size(32.dp),
+                                ) { OutlinedHeart(Modifier.size(24.dp), "Remove from favourites") }
+                            },
+                        )
+                    }
                 }
-            }
 
-            1 -> if (notes.isEmpty()) {
-                EmptyState("No episode notes yet", "Open a show and add a note to any episode. They're listed here, newest first.")
-            } else {
-                LazyColumn(contentPadding = PaddingValues(8.dp)) {
-                    items(notes, key = { "${it.animeId}-${it.episode}" }) { note ->
-                        Column(
-                            Modifier
-                                .padding(vertical = 4.dp)
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(Kanbu.Card)
-                                .clickable { onOpenAnime(note.animeId) }
-                                .padding(12.dp)
-                        ) {
-                            Text("${note.animeTitle} · ${if (note.episode == 0) "Summary" else "Ep ${note.episode}"}", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(note.text, color = Kanbu.Text, fontSize = 14.sp)
+                1 -> if (notes.isEmpty()) {
+                    EmptyState("No episode notes yet", "Open a show and add a note to any episode. They're listed here, newest first.")
+                } else {
+                    LazyColumn(contentPadding = PaddingValues(8.dp)) {
+                        items(notes, key = { "${it.animeId}-${it.episode}" }) { note ->
+                            Column(
+                                Modifier
+                                    .padding(vertical = 4.dp)
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(Kanbu.Card)
+                                    .clickable { onOpenAnime(note.animeId) }
+                                    .padding(12.dp)
+                            ) {
+                                Text("${note.animeTitle} · ${if (note.episode == 0) "Summary" else "Ep ${note.episode}"}", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(note.text, color = Kanbu.Text, fontSize = 14.sp)
+                            }
                         }
                     }
                 }
-            }
 
-            else -> if (!loggedIn || !syncState.enabled) {
-                EmptyState(
-                    "See who everyone loves",
-                    "Sign in to MyAnimeList and turn on sync on the Profile tab to see the characters Kanbu users favourite most.",
-                )
-            } else {
-                val top = rememberLoad("top") { app.sync.topFavorites(25) }
-                LoadContent(top) { list ->
-                    if (list.isEmpty()) {
-                        EmptyState("Nothing here yet", "Once people start favouriting characters, the most loved ones show up here.")
-                    } else {
-                        CardGrid(list, key = { it.characterId }, viewSwitch = false) { c ->
-                            CharacterCard(
-                                name = c.name,
-                                subtitle = c.animeTitle,
-                                imageUrl = c.imageUrl,
-                                onClick = { onOpenCharacter(c.characterId, c.name, c.animeId) },
-                                badge = {
-                                    Row(
-                                        Modifier.padding(4.dp).clip(RoundedCornerShape(5.dp)).background(Kanbu.Heart)
-                                            .padding(horizontal = 7.dp, vertical = 3.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Icon(Icons.Filled.Favorite, null, tint = Color.White, modifier = Modifier.size(12.dp))
-                                        Spacer(Modifier.size(3.dp))
-                                        Text(c.favoritedBy.toString(), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                },
-                            )
+                else -> if (!loggedIn || !syncState.enabled) {
+                    EmptyState(
+                        "See who everyone loves",
+                        "Sign in to MyAnimeList and turn on sync on the Profile tab to see the characters Kanbu users favourite most.",
+                    )
+                } else {
+                    val top = rememberLoad("top") { app.sync.topFavorites(25) }
+                    LoadContent(top) { list ->
+                        if (list.isEmpty()) {
+                            EmptyState("Nothing here yet", "Once people start favouriting characters, the most loved ones show up here.")
+                        } else {
+                            CardGrid(list, key = { it.characterId }, viewSwitch = false) { c ->
+                                CharacterCard(
+                                    name = c.name,
+                                    subtitle = c.animeTitle,
+                                    imageUrl = c.imageUrl,
+                                    onClick = { onOpenCharacter(c.characterId, c.name, c.animeId) },
+                                    badge = {
+                                        Row(
+                                            Modifier.padding(4.dp).clip(RoundedCornerShape(5.dp)).background(Kanbu.Heart)
+                                                .padding(horizontal = 7.dp, vertical = 3.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Icon(Icons.Filled.Favorite, null, tint = Color.White, modifier = Modifier.size(12.dp))
+                                            Spacer(Modifier.size(3.dp))
+                                            Text(c.favoritedBy.toString(), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    },
+                                )
+                            }
                         }
                     }
                 }

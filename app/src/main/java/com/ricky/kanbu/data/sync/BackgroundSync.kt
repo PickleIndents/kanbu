@@ -66,6 +66,8 @@ class SyncWorker(appContext: Context, params: WorkerParameters) : CoroutineWorke
 
         // Works without a MAL sign-in too.
         runCatching { app.alerts.check(app.library.all()) }.exceptionOrNull()?.let { failures += it }
+        // Alarms at the airing times of the next few hours' episodes, so alerts come on time.
+        runCatching { app.alerts.scheduleUpcoming(app.library.all()) }.exceptionOrNull()?.let { failures += it }
 
         // Retry later only for problems that can go away (network, server busy); not for sign-in problems.
         val retryable = failures.any { e ->

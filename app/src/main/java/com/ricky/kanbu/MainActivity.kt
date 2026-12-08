@@ -352,8 +352,9 @@ private fun KanbuRoot(
 
     ModalNavigationDrawer(
         drawerState = drawer,
-        // Swipe right anywhere to open the menu; not in the player, where swipes belong to the video.
-        gesturesEnabled = drawer.isOpen || route?.startsWith("player") != true,
+        // Opens with the menu button (or Back on Home); swiping only closes it. Sideways swipes belong to tabs, and a
+        // swipe-to-open that a scrolling row interrupted could leave the menu stuck half-open behind its dark backdrop.
+        gesturesEnabled = drawer.isOpen,
         drawerContent = {
             KanbuDrawer(
                 onNavigate = { r -> scope.launch { drawer.close() }; if (r in tabs.map { it.route }) goTab(r) else nav.navigate(r) },

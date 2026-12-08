@@ -74,6 +74,46 @@ class EpisodeAlerts(context: Context, private val http: OkHttpClient, private va
         }
 
         private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+        /** How far ahead airing-time alarms are set: past the next 3-hourly check, with room for Android delaying it. */
+        private const val SCHEDULE_AHEAD_S = 8L * 60 * 60
+
+        private fun key(ep: AiredEpisode) = "${ep.animeId}:${ep.episode}"
+
+        fun alreadyNotified(context: Context, ep: AiredEpisode) = key(ep) in prefs(context).getStringSet("notified", emptySet())!!
+
+        /** Posts the "Episode N is out" notification, once per episode (the alarm and the check share this). */
+        fun post(context: Context, ep: AiredEpisode) {
+            val app = context.applicationContext
+            if (alreadyNotified(app, ep) || !canNotify(app)) return
+            val open = app.packageManager.getLaunchIntentForPackage(app.packageName)
+                ?.apply {
+                    putExtra(EXTRA_ANIME_ID, ep.animeId)
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                } ?: return
+            val pending = PendingIntent.getActivity(
+                app, ep.animeId, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val notification = NotificationCompat.Builder(app, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle(ep.title)
+                .setContentText("Episode ${ep.episode} is out")
+                .setWhen(ep.airedAt * 1000)
+                .setShowWhen(true)
+                .setContentIntent(pending)
+                .setAutoCancel(true)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .build()
+            try {
+                NotificationManagerCompat.from(app).notify(ep.animeId, notification)
+            } catch (e: SecurityException) {
+                return // Permission was revoked between the check and now: skip quietly.
+            }
+            // Remember it (the newest 300), so neither the alarm nor the check repeats it.
+            val p = prefs(app)
+            val done = (p.getStringSet("notified", emptySet())!! + key(ep)).toList().takeLast(300).toSet()
+            p.edit().putStringSet("notified", done).apply()
+        }
     }
 
     private val appContext = context.applicationContext
@@ -92,16 +132,7 @@ class EpisodeAlerts(context: Context, private val http: OkHttpClient, private va
             prefs.edit().putLong("last_check", now).apply()
             return 0
         }
-        val byId = library.associateBy { it.animeId }
-        val watchedById = library
-            .filter { e ->
-                val onList = e.status == ListStatus.WATCHING.key || e.status == ListStatus.PLANNED.key
-                isSubscribed(appContext, e.animeId, onList)
-            }
-            .associate { it.animeId to it.watched }
-            .toMutableMap()
-        // Bell-on shows not on the list (or completed/dropped) count from episode 0.
-        explicitlyOn(appContext).forEach { id -> if (id !in watchedById) watchedById[id] = if (id in byId) byId.getValue(id).watched else 0 }
+        val watchedById = watchedBySubscribed(library)
         if (watchedById.isEmpty()) {
             prefs.edit().putLong("last_check", now).apply()
             return 0
@@ -112,11 +143,45 @@ class EpisodeAlerts(context: Context, private val http: OkHttpClient, private va
             val watched = watchedById[ep.animeId] ?: return@filter false
             ep.episode > watched
         }
+        // Episodes whose airing-time alarm already went off aren't announced twice.
         val newest = aired.groupBy { it.animeId }.mapNotNull { (_, eps) -> eps.maxByOrNull { it.episode } }
-        if (canNotify(appContext)) newest.forEach { notify(it) }
+            .filterNot { alreadyNotified(appContext, it) }
+        if (canNotify(appContext)) newest.forEach { post(appContext, it) }
 
         prefs.edit().putLong("last_check", now).apply()
         return newest.size
+    }
+
+    /** Subscribed shows (bell on, or watching/planned by default) and how many episodes of each are watched. */
+    private fun watchedBySubscribed(library: List<LibraryEntry>): Map<Int, Int> {
+        val byId = library.associateBy { it.animeId }
+        val watchedById = library
+            .filter { e ->
+                val onList = e.status == ListStatus.WATCHING.key || e.status == ListStatus.PLANNED.key
+                isSubscribed(appContext, e.animeId, onList)
+            }
+            .associate { it.animeId to it.watched }
+            .toMutableMap()
+        // Bell-on shows not on the list (or completed/dropped) count from episode 0.
+        explicitlyOn(appContext).forEach { id -> if (id !in watchedById) watchedById[id] = if (id in byId) byId.getValue(id).watched else 0 }
+        return watchedById
+    }
+
+    /**
+     * Sets an alarm at the airing time of every subscribed episode in the next [SCHEDULE_AHEAD_S], so its
+     * notification comes when it airs rather than at the next 3-hourly check. Runs with each check.
+     */
+    suspend fun scheduleUpcoming(library: List<LibraryEntry>): Int {
+        if (!isEnabled(appContext)) return 0
+        val watchedById = watchedBySubscribed(library)
+        if (watchedById.isEmpty()) return 0
+        val now = System.currentTimeMillis() / 1000
+        val upcoming = airedBetween(now, now + SCHEDULE_AHEAD_S).filter { ep ->
+            val watched = watchedById[ep.animeId] ?: return@filter false
+            ep.episode > watched
+        }
+        upcoming.forEach { EpisodeAlarm.schedule(appContext, it) }
+        return upcoming.size
     }
 
     private suspend fun airedBetween(from: Long, to: Long): List<AiredEpisode> {
@@ -155,29 +220,6 @@ class EpisodeAlerts(context: Context, private val http: OkHttpClient, private va
         }
     }
 
-    private fun notify(ep: AiredEpisode) {
-        val open = appContext.packageManager.getLaunchIntentForPackage(appContext.packageName)
-            ?.apply {
-                putExtra(EXTRA_ANIME_ID, ep.animeId)
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            } ?: return
-        val pending = PendingIntent.getActivity(
-            appContext, ep.animeId, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        val notification = NotificationCompat.Builder(appContext, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(ep.title)
-            .setContentText("Episode ${ep.episode} is out")
-            .setContentIntent(pending)
-            .setAutoCancel(true)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .build()
-        try {
-            NotificationManagerCompat.from(appContext).notify(ep.animeId, notification)
-        } catch (e: SecurityException) {
-            // Permission was revoked between the check and now: skip quietly.
-        }
-    }
 }
 
 @Serializable

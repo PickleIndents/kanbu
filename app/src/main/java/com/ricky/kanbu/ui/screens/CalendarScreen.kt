@@ -1,5 +1,6 @@
 package com.ricky.kanbu.ui.screens
 
+import com.ricky.kanbu.ui.components.swipeTabs
 import com.ricky.kanbu.ui.components.shown
 import com.ricky.kanbu.data.titles
 import androidx.compose.foundation.background
@@ -84,33 +85,36 @@ fun CalendarScreen(onOpenAnime: (Int) -> Unit) {
     Column(Modifier.fillMaxSize()) {
         KanbuTopBar("Calendar") { ToolbarTextAction("Today") { tab = todayTab } }
         KanbuTabs(listOf("All", "My Shows") + DAYS.map { it.replaceFirstChar { c -> c.uppercase() } }, tab, { tab = it })
+        // Swipe sideways on the content to change tab.
+        Column(Modifier.fillMaxSize().swipeTabs(2 + DAYS.size, tab) { tab = it }) {
 
-        val state = rememberLoad(tab, if (tab == 1) myIds else null) {
-            when (tab) {
-                0 -> app.catalog.airingThisWeek()
-                1 -> app.catalog.airingFor(myIds)
-                else -> app.catalog.schedule(DAYS[tab - 2])
+            val state = rememberLoad(tab, if (tab == 1) myIds else null) {
+                when (tab) {
+                    0 -> app.catalog.airingThisWeek()
+                    1 -> app.catalog.airingFor(myIds)
+                    else -> app.catalog.schedule(DAYS[tab - 2])
+                }
             }
-        }
-        Box(Modifier.fillMaxSize()) {
-            LoadContent(state, fullScreen = true) { list ->
-                if (list.isEmpty()) {
-                    EmptyState("", if (tab == 1) "Nothing to find here, come back later\n¯\\_(ツ)_/¯" else "No episodes found for this day.")
-                } else {
-                    LazyColumn(contentPadding = PaddingValues(start = 9.dp, end = 9.dp, top = 9.dp, bottom = 16.dp)) {
-                        items(list, key = { it.malId }) { anime ->
-                            val subscribed = remember(bellVersion, anime.malId) {
-                                EpisodeAlerts.isSubscribed(context, anime.malId, anime.malId in onListIds)
+            Box(Modifier.fillMaxSize()) {
+                LoadContent(state, fullScreen = true) { list ->
+                    if (list.isEmpty()) {
+                        EmptyState("", if (tab == 1) "Nothing to find here, come back later\n¯\\_(ツ)_/¯" else "No episodes found for this day.")
+                    } else {
+                        LazyColumn(contentPadding = PaddingValues(start = 9.dp, end = 9.dp, top = 9.dp, bottom = 16.dp)) {
+                            items(list, key = { it.malId }) { anime ->
+                                val subscribed = remember(bellVersion, anime.malId) {
+                                    EpisodeAlerts.isSubscribed(context, anime.malId, anime.malId in onListIds)
+                                }
+                                CalendarRow(
+                                    anime = anime,
+                                    subscribed = subscribed,
+                                    onBell = {
+                                        EpisodeAlerts.setSubscribed(context, anime.malId, !subscribed)
+                                        bellVersion++
+                                    },
+                                    onClick = { onOpenAnime(anime.malId) },
+                                )
                             }
-                            CalendarRow(
-                                anime = anime,
-                                subscribed = subscribed,
-                                onBell = {
-                                    EpisodeAlerts.setSubscribed(context, anime.malId, !subscribed)
-                                    bellVersion++
-                                },
-                                onClick = { onOpenAnime(anime.malId) },
-                            )
                         }
                     }
                 }

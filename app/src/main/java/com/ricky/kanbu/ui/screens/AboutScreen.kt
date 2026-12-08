@@ -52,7 +52,7 @@ fun AboutScreen(onBack: () -> Unit) {
                     "Font: Google Sans (SIL Open Font License 1.1).",
             )
             AboutRow("Version: ${BuildConfig.VERSION_NAME}", "AdBlocker: ${AdBlocker.ruleCount} hosts blocked")
-            Column(Modifier.padding(start = 56.dp)) { CheckForUpdatesButton() }
+            Column(Modifier.padding(start = 56.dp, end = 20.dp, top = 2.dp, bottom = 8.dp)) { CheckForUpdatesButton() }
             AboutRow("Open Android Settings", "Kanbu's app info, permissions and storage") {
                 runCatching {
                     context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))

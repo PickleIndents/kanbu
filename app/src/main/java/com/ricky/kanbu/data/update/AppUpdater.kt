@@ -50,9 +50,9 @@ class AppUpdater(context: Context, private val http: OkHttpClient, private val j
      * Returns a newer release, or null when up to date, skipped, checked recently, or offline.
      * [force] ignores the once-every-12-hours limit and the skipped version (for a manual "Check for updates").
      */
-    suspend fun check(force: Boolean = false): AppUpdate? = withContext(Dispatchers.IO) {
+    suspend fun check(force: Boolean = false, minIntervalMs: Long = CHECK_INTERVAL_MS): AppUpdate? = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
-        if (!force && now - prefs.getLong(KEY_LAST_CHECK, 0) < CHECK_INTERVAL_MS) return@withContext null
+        if (!force && now - prefs.getLong(KEY_LAST_CHECK, 0) < minIntervalMs) return@withContext null
         runCatching {
             val request = Request.Builder()
                 .url("https://api.github.com/repos/$REPO/releases/latest")
@@ -126,6 +126,8 @@ class AppUpdater(context: Context, private val http: OkHttpClient, private val j
         private const val KEY_LAST_CHECK = "last_check"
         private const val KEY_SKIPPED = "skipped_tag"
         private const val CHECK_INTERVAL_MS = 12L * 60 * 60 * 1000
+        /** On app launch: every launch, but not again within this (screen rotations, quick reopenings). */
+        const val LAUNCH_INTERVAL_MS = 10L * 60 * 1000
 
         /** "v0.6.10" vs "0.6.9": compares each number, so 10 beats 9. */
         fun isNewer(remote: String, local: String): Boolean {
