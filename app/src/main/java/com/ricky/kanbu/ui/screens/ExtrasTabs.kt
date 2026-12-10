@@ -27,6 +27,18 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import kotlinx.coroutines.async
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import kotlinx.coroutines.coroutineScope
+import com.ricky.kanbu.data.Review
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -210,4 +222,181 @@ private fun EpisodeRow(video: VideoItem, onClick: () -> Unit) {
             if (video.site.isNotBlank()) Text(video.site, color = Kanbu.Accent, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         }
     }
+}
+
+/** Both sites' reviews; a list is null when that site couldn't be reached (its error is kept to explain why). */
+private class ReviewSet(val mal: List<Review>?, val aniList: List<Review>?, val malError: String?, val aniListError: String?)
+
+private enum class ReviewFilter(val label: String, val domain: String) { ANILIST("AniList", "anilist.co"), MAL("MyAnimeList", "myanimelist.net") }
+
+/** Reviews from one site at a time (AniList first, MyAnimeList from the dropdown), newest first. Tap a review to read all of it. */
+@Composable
+fun ReviewsTab(malId: Int, onOpen: (String) -> Unit) {
+    val app = LocalContext.current.let { remember { it.appContainer() } }
+    val state = rememberLoad(malId, "reviews") {
+        coroutineScope {
+            val mal = async { runCatching { app.catalog.malReviews(malId) } }
+            val al = async { runCatching { app.catalog.aniListReviews(malId) } }
+            val m = mal.await(); val a = al.await()
+            if (m.isFailure && a.isFailure) throw (m.exceptionOrNull() ?: Exception("Couldn't load reviews"))
+            ReviewSet(m.getOrNull(), a.getOrNull(), m.exceptionOrNull()?.message, a.exceptionOrNull()?.message)
+        }
+    }
+    var filter by rememberSaveable { mutableStateOf(ReviewFilter.ANILIST) }
+    var menuOpen by remember { mutableStateOf(false) }
+    LoadContent(state, Modifier.fillMaxSize()) { set ->
+        fun of(f: ReviewFilter) = if (f == ReviewFilter.MAL) set.mal.orEmpty() else set.aniList.orEmpty()
+        val shown = of(filter).sortedByDescending { it.date }
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = listPadding, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item(key = "filter") {
+                Box(Modifier.padding(vertical = 4.dp)) {
+                    Row(
+                        Modifier.clip(RoundedCornerShape(4.dp)).background(Kanbu.Card).clickable { menuOpen = true }
+                            .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AsyncImage(com.ricky.kanbu.data.siteLogo(filter.domain), null, modifier = Modifier.size(16.dp).clip(RoundedCornerShape(3.dp)))
+                        Spacer(Modifier.width(8.dp))
+                        Text("${filter.label} (${of(filter).size})", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Icon(Icons.Filled.ArrowDropDown, "Pick a site", tint = Color.White)
+                    }
+                    androidx.compose.material3.DropdownMenu(menuOpen, { menuOpen = false }, containerColor = Kanbu.CardRaised) {
+                        ReviewFilter.entries.forEach { f ->
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text("${f.label} (${of(f).size})", color = if (f == filter) Kanbu.Accent else Color.White, fontWeight = FontWeight.SemiBold) },
+                                leadingIcon = { AsyncImage(com.ricky.kanbu.data.siteLogo(f.domain), null, modifier = Modifier.size(16.dp).clip(RoundedCornerShape(3.dp))) },
+                                onClick = { filter = f; menuOpen = false },
+                            )
+                        }
+                    }
+                }
+            }
+            // Say when one site couldn't be reached, so its missing reviews aren't mistaken for none.
+            val failed = if (filter == ReviewFilter.MAL) set.malError else set.aniListError
+            if (failed != null) item(key = "failed") {
+                Text("Couldn't load reviews from ${filter.label}.", color = Kanbu.Reddish, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            }
+            if (shown.isEmpty()) item(key = "empty") {
+                EmptyState("No reviews yet", "Nobody has reviewed this show on ${filter.label} yet.", Modifier.height(260.dp))
+            }
+            items(shown, key = { it.source + it.url + it.author }) { r -> ReviewCard(r) { if (r.url.isNotBlank()) onOpen(r.url) } }
+        }
+    }
+}
+
+@Composable
+private fun ReviewCard(review: Review, onOpenSite: () -> Unit) {
+    var expanded by rememberSaveable(review.url) { mutableStateOf(false) }
+    var spoilerShown by rememberSaveable(review.url + "s") { mutableStateOf(false) }
+    val mal = review.source == Review.MAL
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(Kanbu.Card)
+            .clickable { if (review.spoiler && !spoilerShown) spoilerShown = true else expanded = !expanded }
+            .padding(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (review.avatar != null) AsyncImage(review.avatar, null, contentScale = ContentScale.Crop, modifier = Modifier.size(36.dp).clip(CircleShape))
+            else Box(Modifier.size(36.dp).clip(CircleShape).background(Kanbu.Primary))
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(review.author, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val date = review.date.takeIf { it > 0 }?.let {
+                    java.time.Instant.ofEpochSecond(it).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+                        .format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy"))
+                }
+                val helpful = review.helpful.takeIf { it > 0 }?.let { if (mal) "$it reactions" else "$it liked it" }
+                Text(listOfNotNull(date, helpful).joinToString(" · "), color = Kanbu.TextDim, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            }
+            review.score?.let {
+                // The reviewer's score: large, no box behind it.
+                Text("$it/10", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp))
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (mal) "MyAnimeList" else "AniList", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clip(RoundedCornerShape(3.dp)).background(if (mal) Color(0xFF2E51A2) else Color(0xFF02A9FF)).padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+            review.tags.filterNot { it.isBlank() }.take(2).forEach { tag ->
+                Spacer(Modifier.width(6.dp))
+                Text(tag, color = Kanbu.TextDim, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+            }
+            if (review.spoiler) {
+                Spacer(Modifier.width(6.dp))
+                Text("Spoilers", color = Kanbu.Reddish, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        if (review.summary.isNotBlank()) {
+            Spacer(Modifier.height(8.dp))
+            Text(review.summary, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp)
+        }
+        Spacer(Modifier.height(6.dp))
+        if (review.spoiler && !spoilerShown) {
+            Text("This review has spoilers. Tap to show it.", color = Kanbu.TextDim, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        } else {
+            Text(
+                review.body, color = Kanbu.Text, fontSize = 14.sp, lineHeight = 20.sp,
+                maxLines = if (expanded) Int.MAX_VALUE else 6, overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(6.dp))
+            Row {
+                Text(if (expanded) "Show less" else "Read more", color = Kanbu.Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clickable { expanded = !expanded })
+                Spacer(Modifier.weight(1f))
+                if (review.url.isNotBlank()) Text("Open on ${if (mal) "MAL" else "AniList"}", color = Kanbu.Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clickable(onClick = onOpenSite))
+            }
+        }
+    }
+}
+
+/** Posters and key art from MyAnimeList, then episode stills from AniList; tap one to see it full screen. */
+@Composable
+fun PicturesTab(malId: Int, title: String) {
+    val app = LocalContext.current.let { remember { it.appContainer() } }
+    val state = rememberLoad(malId, "pictures") {
+        coroutineScope {
+            val art = async { runCatching { app.catalog.pictures(malId) } }
+            val stills = async { runCatching { app.catalog.stills(malId) } }
+            val a = art.await(); val s = stills.await()
+            if (a.isFailure && s.isFailure) throw (a.exceptionOrNull() ?: Exception("Couldn't load pictures"))
+            a.getOrDefault(emptyList()) to s.getOrDefault(emptyList())
+        }
+    }
+    var viewing by remember { mutableStateOf<Pair<String, String>?>(null) }
+    LoadContent(state, Modifier.fillMaxSize()) { (art, stills) ->
+        if (art.isEmpty() && stills.isEmpty()) {
+            EmptyState("No pictures", "MyAnimeList and AniList don't have any pictures or episode stills for this show.")
+            return@LoadContent
+        }
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(6),
+            contentPadding = listPadding,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            if (art.isNotEmpty()) {
+                item(key = "art-title", span = { GridItemSpan(maxLineSpan) }) { GroupTitle("Pictures (${art.size})") }
+                // Posters: three across.
+                gridItems(art, key = { "art$it" }, span = { GridItemSpan(2) }) { url ->
+                    AsyncImage(url, null, contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxWidth().aspectRatio(0.7f).clip(RoundedCornerShape(4.dp)).background(Kanbu.Card).clickable { viewing = url to title })
+                }
+            }
+            if (stills.isNotEmpty()) {
+                item(key = "stills-title", span = { GridItemSpan(maxLineSpan) }) { GroupTitle("Screenshots (${stills.size})") }
+                // Episode stills are wide: two across, with the episode's name.
+                gridItems(stills, key = { "still" + it.url }, span = { GridItemSpan(3) }) { s ->
+                    Column(Modifier.clickable { viewing = s.url to s.title }) {
+                        AsyncImage(s.url, null, contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(4.dp)).background(Kanbu.Card))
+                        Text(s.title, color = Kanbu.Text, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
+                    }
+                }
+            }
+        }
+    }
+    viewing?.let { (url, label) -> com.ricky.kanbu.ui.components.CoverViewer(url, label) { viewing = null } }
 }

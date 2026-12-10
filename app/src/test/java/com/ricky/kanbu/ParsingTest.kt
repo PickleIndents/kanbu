@@ -128,7 +128,7 @@ class ParsingTest {
     @Test
     fun levels() {
         val start = com.ricky.kanbu.data.Level.from(0)
-        assertEquals(1, start.level); assertEquals("Newcomer", start.rank); assertEquals(53, start.xpForLevel)
+        assertEquals(1, start.level); assertEquals("Noob", start.rank); assertEquals(53, start.xpForLevel)
         // Exactly enough XP for level 2 rolls over to 0/56.
         val two = com.ricky.kanbu.data.Level.from(53)
         assertEquals(2, two.level); assertEquals(0, two.xpIntoLevel)

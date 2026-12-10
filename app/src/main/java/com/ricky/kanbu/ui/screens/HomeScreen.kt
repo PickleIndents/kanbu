@@ -119,10 +119,14 @@ fun HomeScreen(onOpenAnime: (Int) -> Unit, onSettings: () -> Unit, onSearch: () 
     var tab by rememberSaveable { mutableStateOf(0) }
     var sort by remember { mutableStateOf(runCatching { HomeSort.valueOf(app.settings.homeSort ?: "") }.getOrDefault(HomeSort.UPDATED_DESC)) }
     var sortDialog by remember { mutableStateOf(false) }
+    var signInPrompt by remember { mutableStateOf(false) }
 
     val all by app.library.observeAll().collectAsState(initial = emptyList())
-    val status = HOME_TABS[tab]
-    val inTab = all.filter { it.status == status.key }
+    // The last tab (after every status) is All.
+    val status = HOME_TABS.getOrNull(tab)
+    val inTab = if (status == null) all else all.filter { it.status == status.key }
+    // Moved-to-top order comes from Kanbu's sync server, so it applies only when signed in.
+    val pinned = app.marks.pinned.collectAsState(initial = emptyMap()).value.takeIf { loggedIn }.orEmpty()
     // Release and start dates aren't on the list: fetched (and cached) only for the sorts that use them.
     val listView by app.settings.listView.collectAsState()
     // List rows show air dates and aired episodes too, so they need the dates as well.
@@ -130,13 +134,17 @@ fun HomeScreen(onOpenAnime: (Int) -> Unit, onSettings: () -> Unit, onSearch: () 
     val dates by produceState(emptyMap<Int, ShowDates>(), needDates, inTab.map { it.animeId }.sorted()) {
         if (needDates && inTab.isNotEmpty()) value = runCatching { app.catalog.datesFor(inTab.map { it.animeId }) }.getOrDefault(emptyMap())
     }
+    // Shows moved to the top come first (latest move first), then the rest in the chosen sort.
     val entries = inTab.sortedFor(sort, dates, com.ricky.kanbu.ui.components.LocalTitleLanguage.current)
-    val titles = HOME_TABS.map { s -> "${if (s == ListStatus.PLANNED) "Plan to watch" else s.label} (${all.count { it.status == s.key }})" }
+        .sortedByDescending { pinned[it.animeId] ?: 0L }
+    val titles = HOME_TABS.map { s -> "${if (s == ListStatus.PLANNED) "Plan to watch" else s.label} (${all.count { it.status == s.key }})" } +
+        "All (${all.size})"
 
     Column(Modifier.fillMaxSize()) {
         KanbuTopBar("Home") {
             IconButton(onClick = {
-                if (!loggedIn) { onSettings(); return@IconButton }
+                // Refresh syncs with MyAnimeList: signed out, say so instead of jumping to Settings.
+                if (!loggedIn) { signInPrompt = true; return@IconButton }
                 if (syncing) return@IconButton
                 syncing = true
                 scope.launch {
@@ -168,7 +176,11 @@ fun HomeScreen(onOpenAnime: (Int) -> Unit, onSettings: () -> Unit, onSearch: () 
                     action = "Login",
                     onAction = onSettings,
                 )
-                entries.isEmpty() -> EmptyState("", "Nothing here yet. Shows you mark as ${status.label.lowercase()} show up here.")
+                entries.isEmpty() -> EmptyState(
+                    "",
+                    if (status == null) "Nothing here yet. Shows you add to your list show up here."
+                    else "Nothing here yet. Shows you mark as ${status.label.lowercase()} show up here.",
+                )
                 else -> CardGrid(entries, key = { it.animeId }) { entry ->
                     CoverCard(
                         title = entry.titles().shown(),
@@ -189,6 +201,19 @@ fun HomeScreen(onOpenAnime: (Int) -> Unit, onSettings: () -> Unit, onSearch: () 
                 }
             }
         }
+    }
+
+    if (signInPrompt) {
+        AlertDialog(
+            onDismissRequest = { signInPrompt = false },
+            containerColor = Kanbu.Card,
+            title = { Text("Sign in to sync", color = Color.White, fontWeight = FontWeight.Bold) },
+            text = { Text("Refresh syncs your list with MyAnimeList. Sign in with MyAnimeList to bring in your list and keep it up to date.", color = Kanbu.Text) },
+            confirmButton = {
+                TextButton(onClick = { signInPrompt = false; onSettings() }) { Text("LOGIN TO MAL", color = Kanbu.Accent, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = { TextButton(onClick = { signInPrompt = false }) { Text("Not now", color = Kanbu.TextDim) } },
+        )
     }
 
     if (sortDialog) {

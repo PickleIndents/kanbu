@@ -1,5 +1,6 @@
 package com.ricky.kanbu.ui.screens
 
+import androidx.compose.runtime.LaunchedEffect
 import com.ricky.kanbu.ui.components.MenuTarget
 import com.ricky.kanbu.ui.components.AnimeMenuKind
 import com.ricky.kanbu.ui.components.rememberAnimeMenu
@@ -87,14 +88,13 @@ fun StatsScreen(
 
     Column(Modifier.fillMaxSize()) {
         KanbuTopBar("Stats") { ToolbarTextAction("Info") { info = true } }
+        // Nothing from a previous sign-in (or kept on the phone) shows while signed out.
+        if (!loggedIn) {
+            com.ricky.kanbu.ui.components.SignInToSync("Your stats, level, notes and favourites", onSettings)
+            return@Column
+        }
         if (library.isEmpty()) {
-            EmptyState(
-                "",
-                if (loggedIn) "Your list is empty. Add some shows and your stats show up here."
-                else "Sign in with MyAnimeList to see stats about your anime list.",
-                action = if (loggedIn) null else "Login",
-                onAction = onSettings,
-            )
+            EmptyState("", "Your list is empty. Add some shows and your stats show up here.")
             return@Column
         }
 
@@ -105,6 +105,8 @@ fun StatsScreen(
         // ~24 minutes per episode, MAL's usual figure.
         val days = episodes * 24 / 60.0 / 24.0
         val level = Level.from(Level.xpOf(episodes, completed, notes.size, favorites.size))
+        // Opening Stats counts the level-ups as seen, which clears their number on the tab.
+        LaunchedEffect(level.level) { app.settings.setSeenLevel(level.level) }
         val since = remember { SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.US).format(Date(app.settings.firstUsedAt)) }
 
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
@@ -154,18 +156,25 @@ fun StatsScreen(
         AlertDialog(
             onDismissRequest = { info = false },
             containerColor = Kanbu.Card,
-            title = { Text("How levels work", color = Color.White) },
+            title = { Text("Level Info", color = Color.White, fontWeight = FontWeight.Bold) },
             text = {
-                Text(
-                    "Everything you do earns XP:\n" +
-                        "• 1 XP per episode watched\n" +
-                        "• 10 XP per completed show\n" +
-                        "• 5 XP per episode note\n" +
-                        "• 3 XP per favorite character\n\n" +
-                        "Each level needs a little more XP than the last. Ranks: Newcomer, Casual, Otaku, Weeb, Moe, Senpai, Sensei, Kami.\n\n" +
-                        "Days Wasted assumes about 24 minutes per episode.",
-                    color = Kanbu.Text, fontSize = 15.sp, lineHeight = 22.sp,
-                )
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    // "< 5: Noob" for each rank, and "+ 80: Kami" for the last, which has no end.
+                    val last = Level.RANKS.dropLast(1).lastOrNull()?.first
+                    Level.RANKS.forEach { (below, name) ->
+                        Text(if (below != null) "< $below: $name" else "+ $last: $name", color = Kanbu.Text, fontSize = 17.sp, lineHeight = 26.sp)
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        "Everything you do earns XP:\n" +
+                            "• 1 XP per episode watched\n" +
+                            "• 10 XP per completed show\n" +
+                            "• 5 XP per episode note\n" +
+                            "• 3 XP per favorite character\n\n" +
+                            "Each level needs a little more XP than the last. Days Wasted assumes about 24 minutes per episode.",
+                        color = Kanbu.TextDim, fontSize = 14.sp, lineHeight = 20.sp,
+                    )
+                }
             },
             confirmButton = { TextButton(onClick = { info = false }) { Text("OK", color = Kanbu.Accent) } },
         )

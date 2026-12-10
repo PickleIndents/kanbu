@@ -6,16 +6,19 @@ data class Level(val level: Int, val rank: String, val xpIntoLevel: Int, val xpF
     companion object {
         fun xpFor(level: Int) = 50 + 3 * level
 
-        fun rankFor(level: Int) = when {
-            level < 5 -> "Newcomer"
-            level < 10 -> "Casual"
-            level < 20 -> "Otaku"
-            level < 30 -> "Weeb"
-            level < 40 -> "Moe"
-            level < 60 -> "Senpai"
-            level < 80 -> "Sensei"
-            else -> "Kami"
-        }
+        /** Each rank and the level it ends below; the last has no end. */
+        val RANKS: List<Pair<Int?, String>> = listOf(
+            5 to "Noob",
+            10 to "Casual",
+            20 to "Otaku",
+            30 to "Weeb",
+            40 to "Moe",
+            60 to "Senpai",
+            80 to "Sensei",
+            null to "Kami",
+        )
+
+        fun rankFor(level: Int): String = RANKS.first { (below, _) -> below == null || level < below }.second
 
         fun xpOf(episodes: Int, completed: Int, notes: Int, favorites: Int) =
             episodes + completed * 10 + notes * 5 + favorites * 3

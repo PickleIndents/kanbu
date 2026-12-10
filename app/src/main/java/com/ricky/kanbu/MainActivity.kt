@@ -1,5 +1,8 @@
 package com.ricky.kanbu
 
+import androidx.compose.foundation.layout.defaultMinSize
+import com.ricky.kanbu.data.titles
+import kotlinx.coroutines.flow.first
 import com.ricky.kanbu.ui.screens.ScoredShowsScreen
 import com.ricky.kanbu.ui.components.LocalTitleLanguage
 import android.Manifest
@@ -48,6 +51,7 @@ import androidx.compose.material.icons.filled.Sell
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
@@ -335,8 +339,15 @@ private fun KanbuRoot(
     LaunchedEffect(pendingWebStream) {
         val p = pendingWebStream ?: return@LaunchedEffect
         com.ricky.kanbu.ui.browser.WebStreams.get(p.id)?.let { s ->
+            // Titled like debrid episodes ("Show · Episode 5"), not with the site's page title.
+            val app = rootActivity?.appContainer()
+            val show = if (app != null && p.animeId > 0) {
+                app.library.observe(p.animeId).first()?.titles()?.pick(titleLanguage)
+                    ?: runCatching { app.catalog.anime(p.animeId).titles().pick(titleLanguage) }.getOrNull()
+            } else null
+            val title = if (show != null && p.episode > 0) "$show · Episode ${p.episode}" else show ?: s.title
             nav.navigate(
-                "player?url=${android.net.Uri.encode(s.url)}&title=${android.net.Uri.encode(s.title)}" +
+                "player?url=${android.net.Uri.encode(s.url)}&title=${android.net.Uri.encode(title)}" +
                     "&anime=${p.animeId}&ep=${p.episode}&web=${p.id}",
             )
         }
@@ -369,7 +380,11 @@ private fun KanbuRoot(
             Scaffold(
                 containerColor = Kanbu.Background,
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                bottomBar = { if (tabs.any { it.route == route }) BottomBar(route, goTab) },
+                bottomBar = {
+                    // A numbered ping on Stats: sign in (while signed out) and level-ups not seen yet.
+                    val statsBadge = com.ricky.kanbu.ui.components.rememberStatsBadge()
+                    if (tabs.any { it.route == route }) BottomBar(route, goTab, mapOf("stats" to statsBadge))
+                },
             ) { padding ->
                 // Without the bottom bar, the screen must keep clear of the system navigation bar itself.
                 val showBottomBar = tabs.any { it.route == route }
@@ -388,7 +403,7 @@ private fun KanbuRoot(
                 }
                 NavHost(nav, startDestination = "home", modifier = Modifier.fillMaxSize()) {
                     composable("home") { HomeScreen(openAnime, onSettings = { nav.navigate("settings") }, onSearch = { nav.navigate("search") }, onSearchList = { nav.navigate("localsearch?search=true") }) }
-                    composable("favorites") { FavoritesScreen(openAnime, openCharacter) }
+                    composable("favorites") { FavoritesScreen(openAnime, openCharacter, onLogin = { nav.navigate("settings") }) }
                     composable("discover") {
                         DiscoverScreen(
                             onOpenAnime = openAnime,
@@ -452,6 +467,15 @@ private fun KanbuRoot(
                             animeId = args?.getInt("anime") ?: 0,
                             episode = args?.getInt("ep") ?: 0,
                             webStream = webId,
+                            // Next Episode replaces this player with the next one, so Back still goes where it did.
+                            onNext = { nextUrl, nextTitle, nextEp ->
+                                nav.popBackStack()
+                                nav.navigate(
+                                    "player?url=${android.net.Uri.encode(nextUrl)}&title=${android.net.Uri.encode(nextTitle)}" +
+                                        "&anime=${args?.getInt("anime") ?: 0}&ep=$nextEp",
+                                )
+                            },
+                            onLeave = { nav.popBackStack() },
                             onBack = {
                                 nav.popBackStack()
                                 // A video from a website: go back to its page, ready for the next episode.
@@ -490,9 +514,19 @@ private fun KanbuRoot(
                             animeId = entry.arguments?.getInt("anime") ?: 0,
                             onBack = { nav.popBackStack() },
                             onOpenAnime = openAnime,
+                            onLogin = { nav.navigate("settings") },
                         )
                     }
                     composable("activity") { com.ricky.kanbu.ui.screens.ActivityScreen(onBack = { nav.popBackStack() }, onOpenAnime = openAnime, onSettings = { nav.navigate("settings") }) }
+                    composable("downloads") {
+                        com.ricky.kanbu.ui.screens.DownloadsScreen(
+                            onBack = { nav.popBackStack() },
+                            onPlay = { path, title, animeId, ep ->
+                                val uri = android.net.Uri.fromFile(java.io.File(path)).toString()
+                                nav.navigate("player?url=${android.net.Uri.encode(uri)}&title=${android.net.Uri.encode(title)}&anime=$animeId&ep=$ep")
+                            },
+                        )
+                    }
                     composable("about") { com.ricky.kanbu.ui.screens.AboutScreen(onBack = { nav.popBackStack() }) }
                     composable("blog") { com.ricky.kanbu.ui.screens.BlogScreen(onBack = { nav.popBackStack() }) }
                     composable("anime/{id}", arguments = listOf(navArgument("id") { type = NavType.IntType })) { entry ->
@@ -529,7 +563,8 @@ private fun KanbuRoot(
 }
 
 @Composable
-private fun BottomBar(route: String?, onSelect: (String) -> Unit) {
+private fun BottomBar(route: String?, onSelect: (String) -> Unit, badges: Map<String, Int> = emptyMap()) {
+    val haptics = com.ricky.kanbu.ui.components.rememberHaptics()
     Row(
         Modifier.fillMaxWidth().background(Kanbu.Background).navigationBarsPadding().height(60.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
@@ -539,11 +574,27 @@ private fun BottomBar(route: String?, onSelect: (String) -> Unit) {
             val selected = route == tab.route
             val color = if (selected) Kanbu.Accent else Kanbu.NavInactive
             Column(
-                Modifier.weight(1f).fillMaxHeight().clickable { onSelect(tab.route) },
+                Modifier.weight(1f).fillMaxHeight().clickable { haptics.tick(); onSelect(tab.route) },
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                Icon(if (selected) tab.selectedIcon else tab.icon, contentDescription = null, tint = color, modifier = Modifier.size(26.dp))
+                val badge = badges[tab.route]?.takeIf { it > 0 }
+                Box {
+                    Icon(if (selected) tab.selectedIcon else tab.icon, contentDescription = null, tint = color, modifier = Modifier.size(26.dp))
+                    if (badge != null) {
+                        Text(
+                            if (badge > 9) "9+" else badge.toString(),
+                            color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, lineHeight = 12.sp,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            modifier = Modifier.align(Alignment.TopEnd).offset(x = 9.dp, y = (-5).dp)
+                                .defaultMinSize(minWidth = 17.dp, minHeight = 17.dp)
+                                .clip(androidx.compose.foundation.shape.CircleShape).background(Kanbu.Reddish)
+                                .border(1.5.dp, Kanbu.Background, androidx.compose.foundation.shape.CircleShape)
+                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                                .semantics { contentDescription = "$badge new" },
+                        )
+                    }
+                }
                 Spacer(Modifier.height(3.dp))
                 Text(tab.label, color = color, fontSize = 13.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
             }
@@ -599,6 +650,7 @@ private fun KanbuDrawer(onNavigate: (String) -> Unit, onOpenAnime: (Int) -> Unit
             DrawerItem(Icons.Filled.Favorite, "Favorites", "Shows and Characters") { onNavigate("favorites") }
             DrawerItem(Icons.Filled.Bookmarks, "Bookmarks", "Shows you bookmarked") { onNavigate("list/bookmarks") }
             DrawerItem(Icons.Filled.CloudDownload, "Debrid Play", null) { onNavigate("debrid") }
+            DrawerItem(Icons.Filled.Download, "Download Manager", "Episodes saved on this phone") { onNavigate("downloads") }
             DrawerItem(Icons.Filled.Shuffle, "Random Anime", "From your Plan to Watch") {
                 val planned = library.filter { it.status == ListStatus.PLANNED.key }
                 if (planned.isNotEmpty()) onOpenAnime(planned.random().animeId)

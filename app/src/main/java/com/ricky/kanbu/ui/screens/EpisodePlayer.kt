@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.CircularProgressIndicator
@@ -105,11 +106,41 @@ fun PlayEpisodeDialog(
                         busy = "Finding episode $episode…"
                         val file = app.episodes.pickFile(p.files, episode)
                             ?: throw DebridException("Couldn't find episode $episode in this torrent. Try another source.")
+                        app.episodes.rememberPick(malId, source)
                         client.streamUrl(file)
                     }
                 }
             }.onSuccess { url -> if (url != null) { pending = null; onPlay(url, "$showTitle · Episode $episode", episode) } }
                 .onFailure { error = it.message ?: "Couldn't play it" }
+            busy = null
+        }
+    }
+
+    /** Same lookup as [play], then queues the file for download instead of playing it. */
+    fun download(source: EpisodeSource) {
+        val s = service ?: return
+        error = null
+        busy = "Getting it ready on ${s.label}…"
+        scope.launch {
+            runCatching {
+                val client = app.debrid.client(s)
+                when (val p = client.prepare(source.magnet, source.infoHash)) {
+                    is Prepared.Pending -> { pending = source to p; false }
+                    is Prepared.Ready -> {
+                        busy = "Finding episode $episode…"
+                        val file = app.episodes.pickFile(p.files, episode)
+                            ?: throw DebridException("Couldn't find episode $episode in this torrent. Try another source.")
+                        app.episodes.rememberPick(malId, source)
+                        app.downloads.enqueue(malId, showTitle, episode, s, source, file, client.streamUrl(file))
+                        true
+                    }
+                }
+            }.onSuccess { queued ->
+                if (queued) {
+                    pending = null
+                    android.widget.Toast.makeText(context, "Downloading episode $episode. See Downloads in the side menu.", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }.onFailure { error = it.message ?: "Couldn't download it" }
             busy = null
         }
     }
@@ -159,7 +190,7 @@ fun PlayEpisodeDialog(
                     pending != null -> PendingView(pending!!.second, service, onRetry = { play(pending!!.first) }, onBack = { pending = null })
                     else -> {
                         val results = rememberLoad(malId, episode, audio, service) { app.episodes.search(malId, episode, audio, service) }
-                        LoadContent(results) { r -> SourceList(r, episode, audio, quality, { setQuality(QualityChoice.ALL) }, service, cachedOnly, { setCachedOnly(false) }, ::play) }
+                        LoadContent(results) { r -> SourceList(r, episode, audio, quality, { setQuality(QualityChoice.ALL) }, service, cachedOnly, { setCachedOnly(false) }, ::play, ::download) }
                     }
                 }
             }
@@ -191,6 +222,7 @@ private fun SourceList(
     cachedOnly: Boolean,
     onShowUncached: () -> Unit,
     onPick: (EpisodeSource) -> Unit,
+    onDownload: (EpisodeSource) -> Unit,
 ) {
     val atQuality = quality.resolution?.let { res -> results.sources.filter { it.resolution == res } } ?: results.sources
     if (atQuality.isEmpty() && results.sources.isNotEmpty()) {
@@ -232,15 +264,21 @@ private fun SourceList(
                 color = Kanbu.TextDim, fontSize = 13.sp, modifier = Modifier.padding(bottom = 2.dp),
             )
         }
-        items(sources, key = { it.infoHash }) { s -> SourceRow(s) { onPick(s) } }
+        items(sources, key = { it.infoHash }) { s -> SourceRow(s, onDownload = { onDownload(s) }) { onPick(s) } }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SourceRow(source: EpisodeSource, onClick: () -> Unit) {
+private fun SourceRow(source: EpisodeSource, onDownload: () -> Unit, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(Kanbu.Card).clickable(onClick = onClick).padding(10.dp)) {
-        Text(source.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        // Tap the row to play; the download icon saves the episode to the phone instead.
+        Row(verticalAlignment = Alignment.Top) {
+            Text(source.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            IconButton(onClick = onDownload, modifier = Modifier.size(32.dp)) {
+                Icon(androidx.compose.material.icons.Icons.Filled.Download, "Download", tint = Kanbu.Accent, modifier = Modifier.size(22.dp))
+            }
+        }
         Spacer(Modifier.height(6.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             when (source.cached) {

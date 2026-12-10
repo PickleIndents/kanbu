@@ -30,6 +30,8 @@ class LibraryRepository(
     private val onUnsentChange: () -> Unit = {},
     /** Called after any change to the list, from Kanbu or a MAL sync (the AniList sync listens). */
     private val onChanged: () -> Unit = {},
+    /** Kanbu's own Dropped record (kept on kanbu-sync next to MAL's Dropped status). */
+    private val marks: MarksRepository? = null,
 ) {
     fun byStatus(status: ListStatus): Flow<List<LibraryEntry>> = dao.byStatus(status.key)
     fun observeAll(): Flow<List<LibraryEntry>> = dao.observeAll()
@@ -106,8 +108,11 @@ class LibraryRepository(
     }
 
     private suspend fun save(entry: LibraryEntry) {
-        val dirty = entry.copy(updatedAt = System.currentTimeMillis(), dirty = true)
+        val old = dao.get(entry.animeId)
+        val updatedAt = if (old != null && onlyRescored(old, entry)) old.updatedAt else System.currentTimeMillis()
+        val dirty = entry.copy(updatedAt = updatedAt, dirty = true)
         dao.upsert(dirty)
+        marks?.onStatusChanged(dirty, old?.status)
         onChanged()
         if (auth.loggedIn.value) {
             runCatching { mal.updateStatus(dirty.animeId, dirty.status, dirty.watched, dirty.score) }
@@ -149,13 +154,18 @@ class LibraryRepository(
                 // MAL's own time, so changes made on the website or in other apps show when they happened.
                 updatedAt = item.listStatus.updatedAtMillis ?: old?.updatedAt ?: now,
                 dirty = false,
-            )
+            ).let { if (old != null && onlyRescored(old, it)) it.copy(updatedAt = old.updatedAt) else it }
         }
         // Everything local was pushed above, so anything MAL no longer has was removed on MAL's side.
         val removedRemotely = local.keys - merged.map { it.animeId }.toSet()
         if (removedRemotely.isNotEmpty()) dao.deleteAll(removedRemotely.toList())
         dao.upsertAll(merged)
+        marks?.reconcileDropped(merged)
         onChanged()
         merged.size
     }
+
+    /** Rating a show you already finished isn't new activity, so it keeps its last-updated time. */
+    private fun onlyRescored(old: LibraryEntry, new: LibraryEntry): Boolean =
+        old.status == ListStatus.COMPLETED.key && new.status == old.status && new.watched == old.watched
 }

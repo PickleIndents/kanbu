@@ -71,6 +71,25 @@ class AppSettings(context: Context) {
         _bookmarks.value = next
     }
 
+    private val _seenLevel = MutableStateFlow(prefs.getInt("seen_level", -1))
+    /** The level last seen on the Stats tab (-1 before the first time); higher levels since then show as a badge. */
+    val seenLevel: StateFlow<Int> = _seenLevel.asStateFlow()
+
+    fun setSeenLevel(level: Int) {
+        if (level == _seenLevel.value) return
+        prefs.edit().putInt("seen_level", level).apply()
+        _seenLevel.value = level
+    }
+
+    /** Advanced Search hides shows marked Not Interested (MarksRepository) unless this is off. */
+    var hideNotInterested: Boolean
+        get() = prefs.getBoolean("hide_not_interested", true)
+        set(value) = prefs.edit().putBoolean("hide_not_interested", value).apply()
+
+    /** Per-show streaming choice (MAL ID to a site or debrid service name); beats [preferredService] for that show. */
+    fun serviceFor(malId: Int): String? = prefs.getString("service_$malId", null)
+    fun setServiceFor(malId: Int, name: String?) = prefs.edit().putString("service_$malId", name).apply()
+
     /** The Home list's sort order, a HomeSort name. */
     var homeSort: String?
         get() = prefs.getString("home_sort", null)
@@ -101,6 +120,30 @@ class AppSettings(context: Context) {
         prefs.edit().putBoolean("oled_theme", on).apply()
         Kanbu.oled = on
         _oledTheme.value = on
+    }
+
+    /** A ThemeColor name, or "CUSTOM" with [customThemeColor]. */
+    private val _themeColor = MutableStateFlow(prefs.getString("theme_color", null) ?: com.ricky.kanbu.ui.theme.ThemeColor.OCEAN.name)
+    val themeColor: StateFlow<String> = _themeColor.asStateFlow()
+    val customThemeColor: Long get() = prefs.getLong("theme_custom", 0xFFEC407A)
+
+    init { applyThemeColor(_themeColor.value) }
+
+    fun setThemeColor(name: String, custom: Long? = null) {
+        prefs.edit().putString("theme_color", name).apply { if (custom != null) putLong("theme_custom", custom) }.apply()
+        _themeColor.value = name
+        applyThemeColor(name)
+    }
+
+    private fun applyThemeColor(name: String) {
+        val preset = com.ricky.kanbu.ui.theme.ThemeColor.entries.firstOrNull { it.name == name }
+        if (preset != null) { Kanbu.accentArgb = preset.accent; Kanbu.primaryArgb = preset.primary; return }
+        // Custom: the picked colour for accents, a darker shade of it for buttons so white text stays readable.
+        val c = customThemeColor
+        Kanbu.accentArgb = c
+        val hsv = FloatArray(3).also { android.graphics.Color.colorToHSV(c.toInt(), it) }
+        hsv[2] = (hsv[2] * 0.8f).coerceAtMost(0.75f)
+        Kanbu.primaryArgb = android.graphics.Color.HSVToColor(hsv).toLong() and 0xFFFFFFFFL
     }
 
     var preferredService: String?

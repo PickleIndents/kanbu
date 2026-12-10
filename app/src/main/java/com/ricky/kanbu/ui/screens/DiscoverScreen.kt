@@ -47,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -291,19 +292,52 @@ private fun GroupHeader(text: String) {
 }
 
 @Composable
-fun AnimeGrid(list: List<Anime>, library: Map<Int, LibraryEntry>, onOpenAnime: (Int) -> Unit) {
+fun AnimeGrid(
+    list: List<Anime>,
+    library: Map<Int, LibraryEntry>,
+    onOpenAnime: (Int) -> Unit,
+    /** Given (Advanced Search), a long press asks between adding to Plan to Watch and Not Interested; marked shows are dimmed. */
+    notInterested: Set<Int>? = null,
+    onToggleNotInterested: (Anime) -> Unit = {},
+) {
     val animeMenu = rememberAnimeMenu(AnimeMenuKind.BROWSE, onOpenAnime)
+    var asking by remember { mutableStateOf<Anime?>(null) }
+    val haptics = com.ricky.kanbu.ui.components.rememberHaptics()
     CardGrid(list, key = { it.malId }) { anime ->
         val entry = library[anime.malId]
+        val hidden = notInterested != null && anime.malId in notInterested
         CoverCard(
             title = anime.titles().shown(),
             imageUrl = anime.imageUrl,
             onClick = { onOpenAnime(anime.malId) },
-            onLongClick = anime.titles().shown().let { t -> { animeMenu(MenuTarget(anime.malId, t, anime)) } },
+            onLongClick = anime.titles().shown().let { t -> { if (notInterested != null) asking = anime else animeMenu(MenuTarget(anime.malId, t, anime)) } },
+            modifier = if (hidden) Modifier.alpha(0.4f) else Modifier,
             width = null,
             type = anime.type,
             bottomBadge = entry?.let { ListStatus.of(it.status).let { s -> CardBadge(s.label, Kanbu.statusColor(s)) } },
             score = formatScore(anime.score),
+        )
+    }
+    asking?.let { anime ->
+        val title = anime.titles().shown()
+        val marked = notInterested?.contains(anime.malId) == true
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { asking = null },
+            containerColor = Kanbu.Card,
+            title = { Text("Pick an Action", color = Color.White, fontWeight = FontWeight.Bold) },
+            text = {
+                Column {
+                    listOf(
+                        "Open" to { onOpenAnime(anime.malId) },
+                        (if (library.containsKey(anime.malId)) "Already In Your Library" else "Add To Plan to Watch") to { animeMenu(MenuTarget(anime.malId, title, anime)) },
+                        (if (marked) "Interested Again" else "Not Interested") to { onToggleNotInterested(anime) },
+                    ).forEach { (label, action) ->
+                        Text(label, color = Kanbu.Text, fontSize = 17.sp,
+                            modifier = Modifier.fillMaxWidth().clickable { haptics.tick(); asking = null; action() }.padding(vertical = 12.dp))
+                    }
+                }
+            },
+            confirmButton = {},
         )
     }
 }

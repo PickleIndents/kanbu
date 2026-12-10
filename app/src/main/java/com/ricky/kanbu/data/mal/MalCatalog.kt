@@ -54,6 +54,48 @@ internal fun parseNews(html: String): List<NewsItem> {
     }
 }
 
+/**
+ * Scrapes MAL's reviews page ("/anime/{id}/_/reviews"): its first 20 reviews, the way Jikan's /reviews gives them.
+ * Each review sits in a "review-element" block with the author, date, tags, full text, score and reactions.
+ */
+internal fun parseReviews(html: String): List<com.ricky.kanbu.data.Review> {
+    fun decode(s: String) = s.replace("&amp;", "&").replace("&quot;", "\"").replace("&#039;", "'").replace("&lt;", "<")
+        .replace("&gt;", ">").replace("&nbsp;", " ")
+        .replace(Regex("&#(\\d+);")) { m -> m.groupValues[1].toIntOrNull()?.let { String(Character.toChars(it)) } ?: m.value }
+    val dateFormat = java.time.format.DateTimeFormatter.ofPattern("MMM d, yyyy", java.util.Locale.US)
+    return html.split("<div class=\"review-element js-review-element\"").drop(1).mapNotNull { block ->
+        val author = Regex("<div class=\"username\">\\s*<a[^>]*>([^<]+)</a>").find(block)?.groupValues?.get(1)?.trim()
+            ?: return@mapNotNull null
+        val textHtml = Regex("<div class=\"text\">(.*?)<div class=\"rating", RegexOption.DOT_MATCHES_ALL).find(block)?.groupValues?.get(1)
+            ?: return@mapNotNull null
+        // The "..." shown before "read more" goes; the hidden rest of the text stays.
+        val body = decode(
+            textHtml.replace(Regex("<span class=\"js-visible\"[^>]*>.*?</span>", RegexOption.DOT_MATCHES_ALL), "")
+                .replace(Regex("(?i)<br\\s*/?>"), "\n").replace(Regex("<[^>]+>"), ""),
+        ).lines().joinToString("\n") { it.trim() }.replace(Regex("\n{3,}"), "\n\n").trim()
+        val tagMatches = Regex("<div class=\"tag ([^\"]*)\"[^>]*>(?:<i[^>]*></i>)?([^<]*)<").findAll(block).toList()
+        val reviewId = Regex("data-id=\"(\\d+)\" data-val=").find(block)?.groupValues?.get(1)
+        com.ricky.kanbu.data.Review(
+            source = com.ricky.kanbu.data.Review.MAL,
+            author = decode(author),
+            avatar = Regex("<div class=\"thumb\">.*?<img[^>]*?data-src=\"([^\"]+)\"", RegexOption.DOT_MATCHES_ALL).find(block)?.groupValues?.get(1),
+            score = Regex("Rating:\\s*<span class=\"num\">(\\d+)</span>").find(block)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it > 0 },
+            summary = "",
+            body = body,
+            date = Regex("class=\"update_at\">([^<]+)<").find(block)?.groupValues?.get(1)?.trim()?.let {
+                runCatching { java.time.LocalDate.parse(it, dateFormat).atStartOfDay(java.time.ZoneOffset.UTC).toEpochSecond() }.getOrNull()
+            } ?: 0L,
+            url = reviewId?.let { "https://myanimelist.net/reviews.php?id=$it" }.orEmpty(),
+            helpful = Regex("\"num\":(\\d+)").find(block)?.groupValues?.get(1)?.toIntOrNull() ?: 0,
+            spoiler = tagMatches.any { it.groupValues[1].split(' ').contains("spoiler") },
+            tags = tagMatches.map { decode(it.groupValues[2]).trim() }.filter { it.isNotBlank() },
+        )
+    }
+}
+
+@Serializable
+data class MalPictures(val pictures: List<MalPicture> = emptyList())
+
 @Serializable
 data class MalCatalogPage(val data: List<MalCatalogItem> = emptyList())
 
@@ -163,6 +205,26 @@ class MalCatalog(private val http: OkHttpClient, private val json: Json, private
             page++
         }
         all
+    }
+
+    /** Posters and key art MAL has for the show (the API's pictures field), largest size first. */
+    suspend fun pictures(id: Int): List<String> =
+        fetch<MalPictures>("/anime/$id?fields=pictures").pictures.mapNotNull { it.large ?: it.medium }.distinct()
+
+    /** MAL's first page of reviews (about 20), read from the website: MAL's API has no reviews. */
+    suspend fun reviews(id: Int): List<com.ricky.kanbu.data.Review> = withContext(Dispatchers.IO) {
+        val html = try {
+            http.newCall(Request.Builder().url("https://myanimelist.net/anime/$id/_/reviews").header("User-Agent", DESKTOP_UA).build()).execute().use { r ->
+                if (!r.isSuccessful) throw MalException("MyAnimeList returned HTTP ${r.code}")
+                r.body?.string().orEmpty()
+            }
+        } catch (e: IOException) {
+            throw MalException("Couldn't reach MyAnimeList")
+        }
+        val reviews = parseReviews(html)
+        // Review blocks on the page but none read means MAL changed its layout.
+        if (reviews.isEmpty() && html.contains("review-element")) throw MalException("Couldn't read MyAnimeList's reviews page")
+        reviews
     }
 
     suspend fun recommendations(id: Int): List<Recommendation> =

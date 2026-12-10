@@ -66,11 +66,13 @@ fun rememberAnimeMenu(kind: AnimeMenuKind = AnimeMenuKind.BROWSE, onOpen: (Int) 
     val scope = rememberCoroutineScope()
     var target by remember { mutableStateOf<MenuTarget?>(null) }
     var confirmRemove by remember { mutableStateOf<MenuTarget?>(null) }
+    val haptics = rememberHaptics()
 
     target?.let { t ->
         val entry by app.library.observe(t.malId).collectAsState(initial = null)
         val bookmarks by app.settings.bookmarks.collectAsState()
         val bookmarked = bookmarks.any { it.malId == t.malId }
+        val pinnedTop by app.marks.pinned.collectAsState(initial = emptyMap())
         val current = entry?.let { ListStatus.of(it.status) }
         suspend fun full(): Anime = t.anime ?: app.catalog.anime(t.malId)
         fun toast(msg: String) = Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
@@ -95,6 +97,13 @@ fun rememberAnimeMenu(kind: AnimeMenuKind = AnimeMenuKind.BROWSE, onOpen: (Int) 
                     }
                 })
                 add(MenuAction("Open") { onOpen(t.malId) })
+                // Move To Top is kept on Kanbu's sync server, so it's there only when signed in.
+                if (app.auth.loggedIn.value) add(MenuAction("Move To Top") {
+                    scope.launch { app.marks.moveToTop(t.malId, t.title, entry?.imageUrl ?: t.anime?.imageUrl); toast("Moved to the top") }
+                })
+                if (app.auth.loggedIn.value && t.malId in pinnedTop) add(MenuAction("Remove From Top") {
+                    scope.launch { app.marks.removeFromTop(t.malId); toast("Back in sort order") }
+                })
                 add(bookmark)
                 add(MenuAction("Share") { shareAnime(context, t) })
                 if (current != null && current != ListStatus.DROPPED) add(MenuAction("Drop") {
@@ -137,7 +146,7 @@ fun rememberAnimeMenu(kind: AnimeMenuKind = AnimeMenuKind.BROWSE, onOpen: (Int) 
                     actions.forEach { a ->
                         Text(
                             a.label, color = Kanbu.Text, fontSize = 17.sp,
-                            modifier = Modifier.fillMaxWidth().clickable { target = null; a.onClick() }.padding(vertical = 12.dp),
+                            modifier = Modifier.fillMaxWidth().clickable { haptics.tick(); target = null; a.onClick() }.padding(vertical = 12.dp),
                         )
                     }
                 }

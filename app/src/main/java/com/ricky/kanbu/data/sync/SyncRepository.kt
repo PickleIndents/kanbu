@@ -6,6 +6,8 @@ import com.ricky.kanbu.data.local.EpisodeNote
 import com.ricky.kanbu.data.local.FavoriteCharacter
 import com.ricky.kanbu.data.local.FavoriteDao
 import com.ricky.kanbu.data.local.NoteDao
+import com.ricky.kanbu.data.local.ShowMark
+import com.ricky.kanbu.data.local.ShowMarkDao
 import com.ricky.kanbu.data.mal.MalAuth
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,13 +29,14 @@ data class SyncState(
     val error: String? = null,
 )
 
-/** Notes and favourites sync with kanbu-sync, signed in via the MAL token; the anime list syncs with MAL directly. */
+/** Notes, favourites and show marks sync with kanbu-sync, signed in via the MAL token; the anime list syncs with MAL directly. */
 class SyncRepository(
     context: Context,
     private val api: SyncApi,
     private val auth: MalAuth,
     private val notes: NoteDao,
     private val favorites: FavoriteDao,
+    private val marks: ShowMarkDao,
 ) {
     companion object {
         private const val MAX_PUSH = 500
@@ -57,6 +60,10 @@ class SyncRepository(
     private var cursor: Long
         get() = prefs.getLong("cursor", 0)
         set(value) = prefs.edit().putLong("cursor", value).apply()
+
+    private var marksCursor: Long
+        get() = prefs.getLong("marks_cursor", 0)
+        set(value) = prefs.edit().putLong("marks_cursor", value).apply()
 
     private var lastSyncAt: Long
         get() = prefs.getLong("last_sync", 0)
@@ -112,6 +119,7 @@ class SyncRepository(
             endSession(callServer = false)
             notes.markAllPending()
             favorites.markAllPending()
+            marks.markAllPending()
             prefs.edit().putBoolean("enabled", false).apply()
             _state.update { it.copy(enabled = false, lastSyncAt = 0, error = null) }
         }
@@ -122,7 +130,7 @@ class SyncRepository(
     private suspend fun pushAndPull(t: String) {
         val now = System.currentTimeMillis()
         // The server forgets deletions after 90 days, so a cursor that old could miss some: start over.
-        if (lastSyncAt != 0L && now - lastSyncAt > TOMBSTONE_MS) cursor = 0
+        if (lastSyncAt != 0L && now - lastSyncAt > TOMBSTONE_MS) { cursor = 0; marksCursor = 0 }
 
         // Push in chunks the server accepts.
         val (summaries, pendingNotes) = notes.pending().partition { it.episode == 0 }
@@ -187,11 +195,49 @@ class SyncRepository(
             cursor = since
         } while (page.hasMore)
 
+        syncMarks(t)
+
         // Drop deletions every device has had time to see.
         val cutoff = now - TOMBSTONE_MS
         notes.purgeDeleted(cutoff)
         favorites.purgeDeleted(cutoff)
+        marks.purgeDeleted(cutoff)
         lastSyncAt = now
+    }
+
+    /**
+     * Move To Top, Not Interested and Dropped records: same rules as notes (newest edit wins, pending edits survive).
+     * A server that doesn't have marks yet (404) leaves them on this device, still pending, for a later sync.
+     */
+    private suspend fun syncMarks(t: String) {
+        try {
+            for (chunk in marks.pending().chunked(MAX_PUSH)) {
+                api.pushMarks(t, chunk.map { it.toWire() })
+                chunk.forEach { marks.markSynced(it.animeId, it.kind, it.updatedAt) }
+            }
+            var since = marksCursor
+            do {
+                val page = api.pullMarks(t, since)
+                for (m in page.marks) {
+                    val local = marks.get(m.animeId, m.kind)
+                    if (m.deleted && local == null) continue
+                    if (local == null || m.updatedAt > local.updatedAt) {
+                        marks.upsert(
+                            ShowMark(
+                                animeId = m.animeId, kind = m.kind, value = m.value,
+                                animeTitle = m.animeTitle.ifBlank { local?.animeTitle.orEmpty() },
+                                imageUrl = m.imageUrl ?: local?.imageUrl,
+                                updatedAt = m.updatedAt, deleted = m.deleted, pending = false,
+                            )
+                        )
+                    }
+                }
+                since = page.cursor
+                marksCursor = since
+            } while (page.hasMore)
+        } catch (e: SyncHttpException) {
+            if (e.code != 404) throw e
+        }
     }
 
     /** Signs in (again) with the MAL token when needed. */
@@ -219,12 +265,17 @@ class SyncRepository(
         if (callServer && t != null) runCatching { api.signOut(t) }
         token = null
         cursor = 0
+        marksCursor = 0
         lastSyncAt = 0
         _state.update { it.copy(lastSyncAt = 0, error = null) }
     }
 }
 
 private fun EpisodeNote.toWire() = SyncNote(animeId, episode, animeTitle, if (deleted) "" else text, updatedAt, deleted)
+
+private fun ShowMark.toWire() = SyncMark(
+    animeId, kind, value, animeTitle, imageUrl?.takeIf { it.startsWith("https://") }, updatedAt, deleted,
+)
 
 private fun FavoriteCharacter.toWire() = SyncFavorite(
     characterId, animeId, animeTitle, name, imageUrl?.takeIf { it.startsWith("https://") }, updatedAt, deleted,

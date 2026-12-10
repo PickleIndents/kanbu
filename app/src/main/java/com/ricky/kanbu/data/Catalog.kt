@@ -107,6 +107,13 @@ class Catalog(
     suspend fun byTag(tag: String, page: Int = 1): List<Anime> = cached("tag/$tag/p$page", LISTS) { first(al { anilist.byTag(tag, page) }) }
     suspend fun byStudio(name: String): List<Anime> = cached("studio/$name", LISTS) { first(al { anilist.byStudio(name) }) }
     suspend fun songs(malId: Int): List<Song> = cached("songs/$malId", 7 * ApiCache.DAY) { first(ml { mal.songs(malId) }, jk { jikan.songs(malId) }) }
+    // MAL's own API and website first; Jikan (a MAL mirror) only as a backup, since it's often down.
+    suspend fun pictures(malId: Int): List<String> =
+        cached("pictures/$malId", 7 * ApiCache.DAY) { first(ml { mal.pictures(malId) }, jk { jikan.pictures(malId) }) }
+    suspend fun stills(malId: Int): List<Still> = cached("stills/$malId", 7 * ApiCache.DAY) { anilist.stills(malId) }
+    suspend fun malReviews(malId: Int): List<Review> =
+        cached("reviews-mal/$malId", ApiCache.DAY) { first(Source("malweb", true) { mal.reviews(malId) }, jk { jikan.reviews(malId) }) }
+    suspend fun aniListReviews(malId: Int): List<Review> = cached("reviews-al/$malId", ApiCache.DAY) { anilist.reviews(malId) }
     suspend fun news(malId: Int): List<NewsItem> = cached("news-v3/$malId", ApiCache.DAY) { first(Source("malweb", true) { mal.news(malId) }, jk { jikan.news(malId) }) }
     /**
      * Trailer and episodes (AniList), opening/ending music videos (MAL via Jikan), YouTube searches for theme songs

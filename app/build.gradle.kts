@@ -34,8 +34,8 @@ android {
         applicationId = "com.ricky.kanbu"
         minSdk = 26
         targetSdk = 35
-        versionCode = 15
-        versionName = "0.9.2"
+        versionCode = 16
+        versionName = "0.9.3"
         buildConfigField("String", "MAL_CLIENT_ID", "\"$malClientId\"")
         buildConfigField("String", "ANILIST_CLIENT_ID", "\"$aniListClientId\"")
         buildConfigField("String", "SYNC_BASE_URL", "\"$syncBaseUrl\"")

@@ -56,6 +56,32 @@ data class AlPage(
 )
 
 @Serializable
+data class AlReviewData(@SerialName("Media") val media: AlReviewMedia? = null)
+
+@Serializable
+data class AlReviewMedia(val reviews: AlReviewPage? = null)
+
+@Serializable
+data class AlReviewPage(val nodes: List<AlReview> = emptyList())
+
+@Serializable
+data class AlReview(
+    val summary: String? = null,
+    val body: String? = null,
+    val score: Int? = null,
+    val rating: Int? = null,
+    val createdAt: Long? = null,
+    val siteUrl: String? = null,
+    val user: AlReviewUser? = null,
+)
+
+@Serializable
+data class AlReviewUser(val name: String = "", val avatar: AlReviewAvatar? = null)
+
+@Serializable
+data class AlReviewAvatar(val medium: String? = null)
+
+@Serializable
 data class AlVideoData(@SerialName("Media") val media: AlVideos? = null)
 
 @Serializable
@@ -352,6 +378,35 @@ class AniListApi(private val http: OkHttpClient, private val json: Json) {
         varDecl = "(\$tag: String)",
         variables = buildJsonObject { put("tag", tag) },
     )
+
+    /** AniList's most-liked reviews of the show (up to 25). Scores are out of 100 there, so they're halved to tens here. */
+    suspend fun reviews(malId: Int): List<com.ricky.kanbu.data.Review> {
+        val query = "query (\$id: Int) { Media(idMal: \$id, type: ANIME) { reviews(sort: [RATING_DESC], perPage: 25) { nodes { " +
+            "summary body score rating createdAt siteUrl user { name avatar { medium } } } } } }"
+        val m = post<AlReviewData>(query, buildJsonObject { put("id", malId) }).media ?: return emptyList()
+        return m.reviews?.nodes.orEmpty().map {
+            com.ricky.kanbu.data.Review(
+                source = com.ricky.kanbu.data.Review.ANILIST,
+                author = it.user?.name.orEmpty().ifBlank { "AniList user" },
+                avatar = it.user?.avatar?.medium,
+                score = it.score?.takeIf { s -> s > 0 }?.let { s -> ((s + 5) / 10).coerceIn(1, 10) },
+                summary = it.summary.orEmpty().trim(),
+                body = com.ricky.kanbu.data.cleanReviewText(it.body.orEmpty()),
+                date = it.createdAt ?: 0L,
+                url = it.siteUrl.orEmpty(),
+                helpful = it.rating ?: 0,
+            )
+        }
+    }
+
+    /** Episode stills (the streaming sites' episode thumbnails): the same query as [videos], so one fetch serves both. */
+    suspend fun stills(malId: Int): List<com.ricky.kanbu.data.Still> {
+        val query = "query (\$id: Int) { Media(idMal: \$id, type: ANIME) { trailer { id site thumbnail } streamingEpisodes { title thumbnail url site } } }"
+        val m = post<AlVideoData>(query, buildJsonObject { put("id", malId) }).media ?: return emptyList()
+        return m.streamingEpisodes.mapNotNull { e ->
+            e.thumbnail?.takeIf { it.isNotBlank() }?.let { com.ricky.kanbu.data.Still(e.title ?: "Episode", it.replaceFirst("http://", "https://")) }
+        }.distinctBy { it.url }
+    }
 
     suspend fun videos(malId: Int): List<com.ricky.kanbu.data.VideoItem> {
         val query = "query (\$id: Int) { Media(idMal: \$id, type: ANIME) { trailer { id site thumbnail } streamingEpisodes { title thumbnail url site } } }"

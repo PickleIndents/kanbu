@@ -180,6 +180,24 @@ data class JikanThemes(val openings: List<String> = emptyList(), val endings: Li
 @Serializable
 data class JikanNews(val title: String = "", val url: String = "", val date: String = "", val excerpt: String = "", val images: Images? = null)
 
+@Serializable
+data class JikanReview(
+    val url: String = "",
+    val date: String = "",
+    val review: String = "",
+    val score: Int = 0,
+    val tags: List<String> = emptyList(),
+    @SerialName("is_spoiler") val isSpoiler: Boolean = false,
+    val reactions: JikanReactions? = null,
+    val user: JikanReviewUser? = null,
+)
+
+@Serializable
+data class JikanReactions(val overall: Int = 0)
+
+@Serializable
+data class JikanReviewUser(val username: String = "", val images: Images? = null)
+
 class JikanApi(private val http: OkHttpClient, private val json: Json) {
     /** Jikan hides adult shows only when asked to, so ask unless 18+ is on. */
     private fun sfw() = if (com.ricky.kanbu.data.ContentFilter.showAdult) "" else "&sfw=true"
@@ -239,6 +257,28 @@ class JikanApi(private val http: OkHttpClient, private val json: Json) {
             com.ricky.kanbu.data.NewsItem(it.title, it.url, it.images?.jpg?.imageUrl, it.excerpt, it.date.take(10))
         }
 
+    /** Posters and key art MyAnimeList has for the show, largest size available. */
+    suspend fun pictures(id: Int): List<String> =
+        list<Images>("/anime/$id/pictures").mapNotNull { it.jpg?.largeImageUrl ?: it.jpg?.imageUrl }.distinct()
+
+    /** MyAnimeList's reviews of the show (first page, about 20), preliminary and spoiler ones included. */
+    suspend fun reviews(id: Int): List<com.ricky.kanbu.data.Review> =
+        list<JikanReview>("/anime/$id/reviews?preliminary=true&spoilers=true").map {
+            com.ricky.kanbu.data.Review(
+                source = com.ricky.kanbu.data.Review.MAL,
+                author = it.user?.username.orEmpty().ifBlank { "MAL user" },
+                avatar = it.user?.images?.jpg?.imageUrl,
+                score = it.score.takeIf { s -> s > 0 },
+                summary = "",
+                body = it.review.trim(),
+                date = runCatching { java.time.OffsetDateTime.parse(it.date).toEpochSecond() }.getOrDefault(0L),
+                url = it.url,
+                helpful = it.reactions?.overall ?: 0,
+                spoiler = it.isSpoiler,
+                tags = it.tags,
+            )
+        }
+
     private suspend inline fun <reified T> list(path: String): List<T> =
         json.decodeFromString<JikanList<T>>(get(path)).data
 
@@ -251,7 +291,14 @@ class JikanApi(private val http: OkHttpClient, private val json: Json) {
         lastRequestAt = System.currentTimeMillis()
     }
 
+    /**
+     * When Jikan can't be reached (its server is often down), every call fails at once for a few minutes instead of
+     * each waiting out the connection timeout, so screens fall back to MAL or AniList straight away.
+     */
+    @Volatile private var unreachableUntil = 0L
+
     private suspend fun get(path: String): String = withContext(Dispatchers.IO) {
+        if (System.currentTimeMillis() < unreachableUntil) throw IOException("Jikan is unreachable right now")
         var lastError: Exception? = null
         for (attempt in 0 until 3) {
             throttle()
@@ -260,7 +307,13 @@ class JikanApi(private val http: OkHttpClient, private val json: Json) {
                 .header("User-Agent", "Kanbu/0.1 (Android)")
                 .build()
             // Network errors (server unreachable) are thrown straight away so the caller can fall back to MAL.
-            http.newCall(request).execute().use { response ->
+            val call = try {
+                http.newCall(request).execute()
+            } catch (e: IOException) {
+                unreachableUntil = System.currentTimeMillis() + UNREACHABLE_PAUSE_MS
+                throw e
+            }
+            call.use { response ->
                 val body = response.body?.string().orEmpty()
                 if (response.isSuccessful) return@withContext body
                 // 429 (rate limited) and 5xx are worth retrying; anything else is final.
@@ -270,5 +323,9 @@ class JikanApi(private val http: OkHttpClient, private val json: Json) {
             delay(1000L * (attempt + 1))
         }
         throw lastError ?: IOException("Couldn't reach Jikan")
+    }
+
+    private companion object {
+        const val UNREACHABLE_PAUSE_MS = 5 * 60_000L
     }
 }

@@ -242,8 +242,9 @@ private fun DetailContent(
     val debridServices by app.debrid.connected.collectAsState()
     var playEpisode by remember { mutableStateOf<Int?>(null) }
     val loggedIn by app.auth.loggedIn.collectAsState()
-    val notes by app.kanon.notesFor(anime.malId).collectAsState(initial = emptyList())
-    val favoriteIds by app.kanon.favoriteIds().collectAsState(initial = emptyList())
+    // Notes and favourite characters live on Kanbu's sync server: none show while signed out.
+    val notes = app.kanon.notesFor(anime.malId).collectAsState(initial = emptyList()).value.takeIf { loggedIn }.orEmpty()
+    val favoriteIds = app.kanon.favoriteIds().collectAsState(initial = emptyList()).value.takeIf { loggedIn }.orEmpty()
     val characters = rememberLoad(anime.malId, "chars") { app.catalog.characters(anime.malId) }
     val recommendations = rememberLoad(anime.malId, "recs") { app.catalog.recommendations(anime.malId) }
     val library by app.library.observeAll().collectAsState(initial = emptyList())
@@ -258,7 +259,8 @@ private fun DetailContent(
     var dialog by remember { mutableStateOf<DialogKind?>(null) }
     var editingNote by remember { mutableStateOf<EpisodeNote?>(null) }
     // "debrid:TORBOX"-style values mean the Watch button plays through that debrid service.
-    var siteName by rememberSaveable(anime.malId) { mutableStateOf(app.settings.preferredService) }
+    // This show's own choice wins over the one remembered for every show.
+    var siteName by rememberSaveable(anime.malId) { mutableStateOf(app.settings.serviceFor(anime.malId) ?: app.settings.preferredService) }
     // The Sites tab is the default: its first site unless you picked or remembered another site or a debrid service.
     val extraSites = remember(anime.malId) { ExtraSites.forTitle(anime.title) }
     val allSites = anime.streaming + extraSites
@@ -267,16 +269,21 @@ private fun DetailContent(
     val pickedSite = if (pickedDebrid != null) null
         else allSites.firstOrNull { it.name == siteName } ?: extraSites.firstOrNull() ?: allSites.firstOrNull()
     var castDialog by remember { mutableStateOf(false) }
+    var downloadsOpen by remember { mutableStateOf(false) }
+    val haptics = com.ricky.kanbu.ui.components.rememberHaptics()
     val bookmarks by app.settings.bookmarks.collectAsState()
     val castUrl = pickedSite?.url
     // AnimePahe and AniStream link straight to the show's next episode (or show page) when they find a match.
     val openSite: (StreamLink) -> Unit = { site ->
-        if (site.name != ExtraSites.ANIMEPAHE && site.name != ExtraSites.ANISTREAM) openInAppBrowser(context, site.url, anime.malId)
+        // Episodes from sites play in Kanbu's own player, the same one debrid uses.
+        if (site.name != ExtraSites.ANIMEPAHE && site.name != ExtraSites.ANISTREAM) openInAppBrowser(context, site.url, anime.malId, autoPlay = true)
         else scope.launch {
             val total = anime.episodes?.takeIf { it > 0 }
             val next = ((entry?.watched ?: 0) + 1).let { n -> if (total != null) n.coerceAtMost(total) else n }
+            // AnimePahe answers slowly: say something at once so the tap doesn't look ignored.
+            if (site.name == ExtraSites.ANIMEPAHE) Toast.makeText(context, "Finding episode $next on AnimePahe…", Toast.LENGTH_SHORT).show()
             val page = if (site.name == ExtraSites.ANIMEPAHE) app.animePahe.pageFor(anime, next) else app.aniStream.pageFor(anime, next)
-            openInAppBrowser(context, page ?: site.url, anime.malId)
+            openInAppBrowser(context, page ?: site.url, anime.malId, autoPlay = true)
         }
     }
 
@@ -294,7 +301,8 @@ private fun DetailContent(
     fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
     val toggleFavorite: (CharacterRole) -> Unit = { role ->
         val c = role.character
-        scope.launch {
+        if (!loggedIn) { toast("Sign in to MyAnimeList to save favourite characters"); onSettings() }
+        else scope.launch {
             if (c.malId in favoriteIds) app.kanon.removeFavorite(c.malId)
             else app.kanon.addFavorite(c.malId, anime.malId, anime.title, c.name, c.imageUrl)
         }
@@ -306,6 +314,7 @@ private fun DetailContent(
             anime, onBack,
             onOptions = { optionsOpen = true },
             onShare = share,
+            onDownloads = { downloadsOpen = true },
             onCast = {
                 // A remembered casting app opens straight away; otherwise show the chooser.
                 val remembered = CAST_APPS.firstOrNull { it.pkg == app.settings.castApp }
@@ -313,9 +322,9 @@ private fun DetailContent(
                 else castDialog = true
             },
         )
-        KanbuTabs(listOf("Main", "Notes (${notes.size})", "Characters", "Songs", "News", "Videos"), tab, { tab = it })
+        KanbuTabs(listOf("Main", if (loggedIn) "Notes (${notes.size})" else "Notes", "Characters", "Reviews", "Pictures", "Songs", "News", "Videos"), tab, { tab = it })
         // Swipe sideways on the content to change tab.
-        Column(Modifier.fillMaxSize().swipeTabs(6, tab) { tab = it }) {
+        Column(Modifier.fillMaxSize().swipeTabs(8, tab) { tab = it }) {
 
             when (tab) {
                 0 -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 5.dp, bottom = 24.dp)) {
@@ -333,7 +342,7 @@ private fun DetailContent(
                             PlusOneRow(current) { setDraft(app.library.withProgress(current, current.watched + 1)) }
                         }
                         if (pickedSite == null && pickedDebrid == null) {
-                            UpdateButton(Modifier.padding(start = 7.dp, end = 7.dp, top = 8.dp), unsaved, updating, pending, applyDraft)
+                            UpdateButton(Modifier.padding(start = 7.dp, end = 7.dp, top = 8.dp), unsaved, updating, pending, applyDraft, signedIn = loggedIn)
                         }
                     }
                     if (!loggedIn) item {
@@ -378,14 +387,14 @@ private fun DetailContent(
                                 val current = entry
                                 if (current != null) {
                                     Button(
-                                        onClick = { setDraft(app.library.withProgress(current, current.watched + 1)) },
+                                        onClick = { haptics.confirm(); setDraft(app.library.withProgress(current, current.watched + 1)) },
                                         modifier = Modifier.width(88.dp).height(56.dp),
                                         shape = RoundedCornerShape(4.dp),
                                         colors = ButtonDefaults.buttonColors(containerColor = Kanbu.Secondary, contentColor = Color.White),
                                     ) { Text("+1", fontWeight = FontWeight.Bold, fontSize = 16.sp) }
                                 }
                             }
-                            UpdateButton(Modifier.padding(start = 7.dp, end = 7.dp, top = 8.dp), unsaved, updating, pending, applyDraft)
+                            UpdateButton(Modifier.padding(start = 7.dp, end = 7.dp, top = 8.dp), unsaved, updating, pending, applyDraft, signedIn = loggedIn)
                         }
                     }
                     if (anime.genres.isNotEmpty()) item {
@@ -505,7 +514,9 @@ private fun DetailContent(
                     }
                 }
 
-                1 -> {
+                1 -> if (!loggedIn) {
+                    com.ricky.kanbu.ui.components.SignInToSync("Episode notes", onSettings)
+                } else {
                     // A Summary card, then one card per episode; tap a card to write or edit its note.
                     val byEpisode = notes.associateBy { it.episode }
                     val known = anime.episodes?.takeIf { it > 0 }
@@ -547,8 +558,10 @@ private fun DetailContent(
                         }
                     }
                 }
-                3 -> SongsTab(anime.malId) { q -> openInAppBrowser(context, "https://www.youtube.com/results?search_query=" + Uri.encode(q)) }
-                4 -> NewsTab(anime.malId) { url -> openInAppBrowser(context, url) }
+                3 -> ReviewsTab(anime.malId) { url -> openInAppBrowser(context, url) }
+                4 -> PicturesTab(anime.malId, anime.title)
+                5 -> SongsTab(anime.malId) { q -> openInAppBrowser(context, "https://www.youtube.com/results?search_query=" + Uri.encode(q)) }
+                6 -> NewsTab(anime.malId) { url -> openInAppBrowser(context, url) }
                 // YouTube videos play full screen in Kanbu (YouTube's own player); anything else opens outside the app.
                 else -> VideosTab(anime.malId) { url ->
                     com.ricky.kanbu.ui.browser.YouTubeActivity.intent(context, url)?.let { context.startActivity(it) } ?: open(url)
@@ -565,9 +578,10 @@ private fun DetailContent(
                 current?.let { OptionItem(Icons.Filled.Delete, "Delete Anime") { confirmDelete = true } },
                 OptionItem(Icons.Filled.Close, "Clear Saved URLs", gapAfter = true) {
                     app.settings.preferredService = null
+                    app.settings.setServiceFor(anime.malId, null)
                     app.settings.castApp = null
                     siteName = null
-                    toast("Saved service and casting app cleared")
+                    toast("Saved services and casting app cleared")
                 },
                 OptionItem(Icons.Filled.Add, "Add Shortcut On Homescreen", accent = true) { scope.launch { pinShortcut(context, anime, shownTitle) } },
                 OptionItem(if (bookmarked) Icons.Filled.Bookmarks else Icons.Outlined.Bookmarks, if (bookmarked) "Remove From Bookmarks" else "Add To Bookmarks") {
@@ -583,10 +597,8 @@ private fun DetailContent(
                 },
                 OptionItem(Icons.Filled.Share, "Share Anime", onClick = share),
                 OptionItem(Icons.Filled.TextFields, "Show Synonyms") { synonymsOpen = true },
-                OptionItem(Icons.Filled.Download, "Download Manager") {
-                    runCatching { context.startActivity(Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                        .onFailure { toast("No download manager on this phone") }
-                },
+                // Kanbu's own downloads for this show (the same as the Downloads button on the cover).
+                OptionItem(Icons.Filled.Download, "Download Manager") { downloadsOpen = true },
                 OptionItem(Icons.AutoMirrored.Filled.OpenInNew, "Open On MyAnimeList") { open(malUrl) },
                 if (app.settings.castApp != null) OptionItem(Icons.Filled.Cast, "Change Casting App") { app.settings.castApp = null; castDialog = true } else null,
             ),
@@ -660,13 +672,16 @@ private fun DetailContent(
             onPickDebrid = { s, rememberAll ->
                 siteName = DEBRID_CHOICE_PREFIX + s.name
                 app.episodes.service = s.name
-                app.settings.preferredService = if (rememberAll) DEBRID_CHOICE_PREFIX + s.name else null
+                // Always remembered for this show; for every show too when asked.
+                app.settings.setServiceFor(anime.malId, DEBRID_CHOICE_PREFIX + s.name)
+                if (rememberAll) app.settings.preferredService = DEBRID_CHOICE_PREFIX + s.name
                 dialog = null
             },
             onConnectDebrid = { dialog = null; onSettings() },
             onPick = { s, rememberAll ->
                 siteName = s.name
-                app.settings.preferredService = if (rememberAll) s.name else null
+                app.settings.setServiceFor(anime.malId, s.name)
+                if (rememberAll) app.settings.preferredService = s.name
                 dialog = null
                 openSite(s)
             },
@@ -674,6 +689,24 @@ private fun DetailContent(
         )
         null -> Unit
     }
+    if (downloadsOpen) {
+        val total = anime.episodes?.takeIf { it > 0 }
+        ShowDownloadsDialog(
+            animeId = anime.malId,
+            showTitle = shownTitle,
+            nextEpisode = ((entry?.watched ?: 0) + 1).let { n -> if (total != null) n.coerceAtMost(total) else n },
+            hasDebrid = debridServices.isNotEmpty(),
+            // The debrid source list for that episode; its download icon queues it.
+            onDownloadEpisode = { ep -> downloadsOpen = false; playEpisode = ep },
+            onConnectDebrid = { downloadsOpen = false; onSettings() },
+            onPlay = { path, title, ep ->
+                downloadsOpen = false
+                onPlay(Uri.fromFile(java.io.File(path)).toString(), title, anime.malId, ep)
+            },
+            onDismiss = { downloadsOpen = false },
+        )
+    }
+
     playEpisode?.let { ep ->
         PlayEpisodeDialog(
             malId = anime.malId,
@@ -712,6 +745,7 @@ private fun Header(
     onOptions: () -> Unit,
     onShare: () -> Unit,
     onCast: () -> Unit,
+    onDownloads: () -> Unit,
 ) {
     var viewImage by remember { mutableStateOf<String?>(null) }
     val banner = anime.bannerUrl ?: anime.imageUrl
@@ -742,6 +776,7 @@ private fun Header(
         )
         // overhang - 22dp centres the 44dp buttons on the banner's bottom edge.
         Row(Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = overhang - 22.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            RoundButton(Icons.Filled.Download, "Downloads", onDownloads)
             RoundButton(Icons.Filled.Share, "Share", onShare)
             RoundButton(Icons.Filled.Cast, "Cast", onCast)
         }
@@ -900,7 +935,7 @@ private fun StatusRow(
  * outline and label pulse blue in a loop until it's pressed (no fill); while saving it spins.
  */
 @Composable
-private fun UpdateButton(modifier: Modifier, hasChanges: Boolean, updating: Boolean, changeKey: Any?, onClick: () -> Unit) {
+private fun UpdateButton(modifier: Modifier, hasChanges: Boolean, updating: Boolean, changeKey: Any?, onClick: () -> Unit, signedIn: Boolean = true) {
     val pulse = androidx.compose.animation.core.rememberInfiniteTransition(label = "update-pulse")
     val glow by pulse.animateFloat(
         initialValue = 0.25f, targetValue = 1f,
@@ -909,14 +944,17 @@ private fun UpdateButton(modifier: Modifier, hasChanges: Boolean, updating: Bool
         ),
         label = "glow",
     )
-    val waiting = hasChanges && !updating
+    // Update saves to MyAnimeList, so it stays greyed out until you sign in.
+    val waiting = signedIn && hasChanges && !updating
+    val haptics = com.ricky.kanbu.ui.components.rememberHaptics()
     val accent = when {
+        !signedIn -> Kanbu.TextDim.copy(alpha = 0.3f)
         waiting -> Kanbu.Accent.copy(alpha = glow)
         updating -> Kanbu.Accent
         else -> Kanbu.Accent.copy(alpha = 0.25f)
     }
     OutlinedButton(
-        onClick = onClick,
+        onClick = { haptics.confirm(); onClick() },
         enabled = waiting,
         modifier = modifier.fillMaxWidth().height(56.dp),
         shape = RoundedCornerShape(4.dp),
@@ -940,8 +978,9 @@ private fun UpdateButton(modifier: Modifier, hasChanges: Boolean, updating: Bool
 private fun PlusOneRow(entry: LibraryEntry, onPlusOne: () -> Unit) {
     val total = entry.totalEpisodes
     if (total != null && entry.watched >= total) return
+    val haptics = com.ricky.kanbu.ui.components.rememberHaptics()
     Button(
-        onClick = onPlusOne,
+        onClick = { haptics.confirm(); onPlusOne() },
         modifier = Modifier.padding(start = 7.dp, end = 7.dp, top = 8.dp).fillMaxWidth().height(48.dp),
         shape = RoundedCornerShape(4.dp),
         colors = ButtonDefaults.buttonColors(containerColor = Kanbu.Secondary, contentColor = Color.White),
@@ -976,9 +1015,10 @@ private fun AnYmeDialog(title: String, onDismiss: () -> Unit, sideMargin: androi
 
 @Composable
 private fun DialogTile(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, height: androidx.compose.ui.unit.Dp = 50.dp) {
+    val haptics = com.ricky.kanbu.ui.components.rememberHaptics()
     Box(
         modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(4.dp))
-            .background(if (selected) Kanbu.Primary else Kanbu.CardRaised).clickable(onClick = onClick),
+            .background(if (selected) Kanbu.Primary else Kanbu.CardRaised).clickable { haptics.tick(); onClick() },
         contentAlignment = Alignment.Center,
     ) {
         Text(text, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, lineHeight = 24.sp)

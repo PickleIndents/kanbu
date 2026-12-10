@@ -27,6 +27,7 @@ import com.ricky.kanbu.ui.theme.Kanbu
 
 @Composable
 fun KanbuTabs(titles: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+    val haptics = rememberHaptics()
     ScrollableTabRow(
         selectedTabIndex = selected,
         modifier = modifier,
@@ -47,10 +48,10 @@ fun KanbuTabs(titles: List<String>, selected: Int, onSelect: (Int) -> Unit, modi
         titles.forEachIndexed { index, title ->
             Tab(
                 selected = index == selected,
-                onClick = { onSelect(index) },
+                onClick = { if (index != selected) haptics.tick(); onSelect(index) },
                 selectedContentColor = Color.White,
                 unselectedContentColor = Kanbu.TabInactive,
-                text ={ Text(title.uppercase(), fontWeight = FontWeight.Medium, fontSize = 14.sp, letterSpacing = 1.2.sp, maxLines = 1) },
+                text ={ Text(title.uppercase(), fontWeight = FontWeight.Normal, fontSize = 14.sp, letterSpacing = 1.2.sp, maxLines = 1) },
             )
         }
     }
@@ -73,10 +74,11 @@ fun Modifier.swipeTabs(count: Int, current: Int, onChange: (Int) -> Unit): Modif
         slide.snapTo(direction)
         slide.animateTo(0f, tween(260, easing = FastOutSlowInEasing))
     }
+    val haptics = rememberHaptics()
     graphicsLayer {
         translationX = slide.value * 64.dp.toPx()
         alpha = 1f - kotlin.math.abs(slide.value) * 0.6f
-    }.swipeGesture(count, current, onChange)
+    }.swipeGesture(count, current) { haptics.tick(); onChange(it) }
 }
 
 private fun Modifier.swipeGesture(count: Int, current: Int, onChange: (Int) -> Unit): Modifier = pointerInput(count, current) {

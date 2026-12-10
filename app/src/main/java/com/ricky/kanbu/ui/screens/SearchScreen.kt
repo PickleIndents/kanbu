@@ -227,7 +227,7 @@ private fun FilledPill(text: String, icon: ImageVector? = null, onClick: () -> U
 @Composable
 private fun SearchResultRow(anime: Anime, entry: LibraryEntry?, onAdd: () -> Unit, onInfo: () -> Unit, onLongClick: (() -> Unit)? = null) {
     Column(Modifier.padding(vertical = 5.dp).fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(Kanbu.Card)) {
-        Row(Modifier.fillMaxWidth().combinedClickable(onClick = onInfo, onLongClick = onLongClick).padding(5.dp)) {
+        Row(Modifier.fillMaxWidth().combinedClickable(onClick = onInfo, onLongClick = com.ricky.kanbu.ui.components.withLongPressHaptic(onLongClick)).padding(5.dp)) {
             AsyncImage(
                 anime.imageUrl, null, contentScale = ContentScale.Crop,
                 modifier = Modifier.size(90.dp, 120.dp).clip(RoundedCornerShape(2.dp)).background(Kanbu.CardRaised),
@@ -280,6 +280,11 @@ fun AdvancedSearchScreen(onBack: () -> Unit, onOpenAnime: (Int) -> Unit) {
     var filter by remember { mutableStateOf(SearchFilter()) }
     var open by rememberSaveable { mutableStateOf(true) }
     val state = rememberLoad(filter) { app.catalog.advancedSearch(filter).distinctBy { it.malId } }
+    // Not Interested is kept on Kanbu's sync server: signed out, there's no option and nothing is hidden.
+    val signedIn by app.auth.loggedIn.collectAsState()
+    val notInterested = app.marks.hidden.collectAsState(initial = emptySet()).value.takeIf { signedIn }.orEmpty()
+    val scope = rememberCoroutineScope()
+    var hideNotInterested by remember { mutableStateOf(app.settings.hideNotInterested) }
 
     Column(Modifier.fillMaxSize()) {
         KanbuTopBar("Advanced Anime Search", onBack = onBack) {
@@ -287,9 +292,22 @@ fun AdvancedSearchScreen(onBack: () -> Unit, onOpenAnime: (Int) -> Unit) {
         }
         Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().padding(bottom = 60.dp)) {
-                LoadContent(state) { list ->
-                    if (list.isEmpty()) EmptyState("", "Nothing matches these filters. Try removing one.")
-                    else AnimeGrid(list, library.associateBy { it.animeId }, onOpenAnime)
+                Column(Modifier.fillMaxSize()) {
+                    // Like Search's Hide Already Added: shows you marked Not Interested (long press) stay out unless unticked.
+                    if (signedIn) com.ricky.kanbu.ui.components.CheckboxBar(
+                        "Hide Not Interested${if (notInterested.isNotEmpty()) " (${notInterested.size})" else ""}", hideNotInterested,
+                        { hideNotInterested = it; app.settings.hideNotInterested = it },
+                    )
+                    LoadContent(state) { all ->
+                        val list = if (signedIn && hideNotInterested) all.filter { it.malId !in notInterested } else all
+                        if (list.isEmpty()) EmptyState("", "Nothing matches these filters. Try removing one.")
+                        else AnimeGrid(list, library.associateBy { it.animeId }, onOpenAnime, notInterested.takeIf { signedIn }) { anime ->
+                            scope.launch {
+                                val hidden = app.marks.toggleHidden(anime.malId, anime.title, anime.imageUrl)
+                                Toast.makeText(context, if (hidden) "Marked Not Interested" else "Back in your results", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
                 }
             }
             if (open) Box(Modifier.fillMaxSize().background(Color(0x99000000)).clickable { open = false })
@@ -385,6 +403,7 @@ private fun FilterGroup(title: String, scroll: Boolean = true, content: @Composa
 @Composable
 /** [outlineOnly] (genres): never filled; selected is a blue outline, unselected a grey one. */
 private fun FilterChip(text: String, selected: Boolean, enabled: Boolean = true, outlineOnly: Boolean = false, onClick: () -> Unit) {
+    val haptics = com.ricky.kanbu.ui.components.rememberHaptics()
     val border = when {
         !enabled -> Kanbu.NavInactive
         outlineOnly && !selected -> Kanbu.TextDim.copy(alpha = 0.5f)
@@ -400,7 +419,7 @@ private fun FilterChip(text: String, selected: Boolean, enabled: Boolean = true,
             .clip(RoundedCornerShape(4.dp))
             .background(if (selected && !outlineOnly) Kanbu.Accent else Color.Transparent)
             .border(2.dp, border, RoundedCornerShape(4.dp))
-            .clickable(onClick = onClick)
+            .clickable { if (enabled) haptics.tick(); onClick() }
             .padding(horizontal = 12.dp, vertical = 5.dp),
     )
 }

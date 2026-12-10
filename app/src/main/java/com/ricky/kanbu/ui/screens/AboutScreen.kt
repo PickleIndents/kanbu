@@ -40,6 +40,7 @@ fun AboutScreen(onBack: () -> Unit) {
             AboutRow("Copy Device Info", "Share this when making a bug report") { copyDeviceInfo(context) }
             AboutRow("Report a Bug", "Open an issue on GitHub") { openLink(context, "$REPO/issues/new") }
             AboutRow("GitHub", REPO) { openLink(context, REPO) }
+            AboutRow("Subreddit", "r/Kanbu") { openLink(context, "https://www.reddit.com/r/Kanbu") }
             AboutRow("Releases", "Changelog and APK downloads") { openLink(context, "$REPO/releases") }
             AboutRow(
                 "Support Kanbu",

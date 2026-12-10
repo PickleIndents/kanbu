@@ -64,7 +64,7 @@ class AppContainer(context: Context) {
     }
 
     private val db = Room.databaseBuilder(context, KanbuDatabase::class.java, "kanbu.db")
-        .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, com.ricky.kanbu.data.local.MIGRATION_3_4, com.ricky.kanbu.data.local.MIGRATION_4_5)
         .build()
 
     val settings = AppSettings(context)
@@ -77,18 +77,24 @@ class AppContainer(context: Context) {
     private val catchUp: () -> Unit = { if (auth.loggedIn.value) BackgroundSync.scheduleCatchUp(appContext) }
 
     val aniListAuth = com.ricky.kanbu.data.anilist.AniListAuth(context)
+    val sync = SyncRepository(context, SyncApi(http, json, BuildConfig.SYNC_BASE_URL), auth, db.noteDao(), db.favoriteDao(), db.showMarkDao())
+    /** Move To Top, Not Interested and Dropped records, synced through kanbu-sync. */
+    val marks = com.ricky.kanbu.data.MarksRepository(context, db.showMarkDao(), sync)
     val library = LibraryRepository(
         db.libraryDao(), mal, auth, onUnsentChange = catchUp,
         onChanged = { if (aniListAuth.loggedIn.value) com.ricky.kanbu.data.anilist.AniListSync.schedule(appContext) },
+        marks = marks,
     )
-    val sync = SyncRepository(context, SyncApi(http, json, BuildConfig.SYNC_BASE_URL), auth, db.noteDao(), db.favoriteDao())
     val kanon = KanonRepository(db.noteDao(), db.favoriteDao(), sync, onChange = catchUp)
     val alerts = EpisodeAlerts(context, http, json)
     val debrid = com.ricky.kanbu.data.debrid.DebridManager(context, http, json)
     val episodes = com.ricky.kanbu.data.search.EpisodeSearch(context, http, json, debrid, auth)
+    /** Episode downloads from debrid services (Kanbu's own segmented download engine). */
+    val downloads = com.ricky.kanbu.data.download.Downloads(context.applicationContext, http, json, debrid, db.downloadDao())
     val aniSkip = com.ricky.kanbu.data.search.AniSkip(http, json)
     val animePahe = com.ricky.kanbu.data.search.AnimePahe(context, http, json)
     val aniStream = com.ricky.kanbu.data.search.AniStream(context, catalog.anilist)
+    val nextEpisode = com.ricky.kanbu.data.search.NextEpisode(episodes, debrid, catalog, animePahe, aniStream)
     val pendingEdits = com.ricky.kanbu.data.PendingEdits()
     val openSubtitles = com.ricky.kanbu.data.subs.OpenSubtitles(context, http, json)
     val updater = com.ricky.kanbu.data.update.AppUpdater(context, http, json)

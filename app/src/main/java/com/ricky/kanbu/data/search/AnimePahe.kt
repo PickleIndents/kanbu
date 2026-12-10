@@ -58,9 +58,16 @@ class AnimePahe(context: Context, private val http: OkHttpClient, private val js
         }
     }.getOrDefault(emptyList())
 
+    /** For the existence check only: AnimePahe can take seconds to answer, and the browser shouldn't wait on it. */
+    private val quick = http.newBuilder().callTimeout(1500, java.util.concurrent.TimeUnit.MILLISECONDS).build()
+
+    /**
+     * Whether the episode page is there. Only a definite "not found" falls back to the series page; a slow or failed
+     * check counts as there, so the tap opens the episode straight away instead of waiting.
+     */
     private fun exists(url: String): Boolean = runCatching {
-        http.newCall(Request.Builder().url(url).head().build()).execute().use { it.isSuccessful }
-    }.getOrDefault(false)
+        quick.newCall(Request.Builder().url(url).head().build()).execute().use { it.code != 404 && it.code != 410 }
+    }.getOrDefault(true)
 
     companion object {
         private const val BASE = "https://animepahe.ch"

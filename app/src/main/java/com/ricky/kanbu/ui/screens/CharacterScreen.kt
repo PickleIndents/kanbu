@@ -67,25 +67,27 @@ import kotlinx.coroutines.launch
  * the anime they appear in and their voice actors. [characterId] is Kanbu's character ID.
  */
 @Composable
-fun CharacterScreen(characterId: Int, name: String, animeId: Int, onBack: () -> Unit, onOpenAnime: (Int) -> Unit) {
+fun CharacterScreen(characterId: Int, name: String, animeId: Int, onBack: () -> Unit, onOpenAnime: (Int) -> Unit, onLogin: () -> Unit = {}) {
     val context = LocalContext.current
     val app = remember { context.appContainer() }
     val info = rememberLoad("character", characterId) { app.catalog.character(characterId, name, animeId) }
     Column(Modifier.fillMaxSize()) {
         KanbuTopBar(name, onBack = onBack)
         LoadContent(info, Modifier.fillMaxSize(), fullScreen = true) { c ->
-            CharacterContent(c, characterId, animeId, onOpenAnime)
+            CharacterContent(c, characterId, animeId, onOpenAnime, onLogin)
         }
     }
 }
 
 @Composable
-private fun CharacterContent(c: CharacterInfo, characterId: Int, animeId: Int, onOpenAnime: (Int) -> Unit) {
+private fun CharacterContent(c: CharacterInfo, characterId: Int, animeId: Int, onOpenAnime: (Int) -> Unit, onLogin: () -> Unit) {
     val context = LocalContext.current
     val app = remember { context.appContainer() }
     val scope = rememberCoroutineScope()
     val favoriteIds by app.kanon.favoriteIds().collectAsState(initial = emptyList())
-    val favorite = characterId in favoriteIds
+    val loggedIn by app.auth.loggedIn.collectAsState()
+    // Favourites live on Kanbu's sync server: signed out, the heart is empty and asks you to sign in.
+    val favorite = loggedIn && characterId in favoriteIds
     val appearances = c.appearances.filter { ContentFilter.allows(it.isAdult) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 80.dp)) {
@@ -108,6 +110,11 @@ private fun CharacterContent(c: CharacterInfo, characterId: Int, animeId: Int, o
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
                         onClick = {
+                            if (!loggedIn) {
+                                android.widget.Toast.makeText(context, "Sign in to MyAnimeList to save favourite characters", android.widget.Toast.LENGTH_SHORT).show()
+                                onLogin()
+                                return@IconButton
+                            }
                             scope.launch {
                                 if (favorite) app.kanon.removeFavorite(characterId)
                                 else {

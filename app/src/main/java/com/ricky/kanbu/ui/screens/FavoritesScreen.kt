@@ -58,7 +58,11 @@ import com.ricky.kanbu.ui.theme.Kanbu
 import kotlinx.coroutines.launch
 
 @Composable
-fun FavoritesScreen(onOpenAnime: (Int) -> Unit, onOpenCharacter: (id: Int, name: String, animeId: Int) -> Unit = { _, _, _ -> }) {
+fun FavoritesScreen(
+    onOpenAnime: (Int) -> Unit,
+    onOpenCharacter: (id: Int, name: String, animeId: Int) -> Unit = { _, _, _ -> },
+    onLogin: () -> Unit = {},
+) {
     val context = LocalContext.current
     val app = remember { context.appContainer() }
     val scope = rememberCoroutineScope()
@@ -70,6 +74,10 @@ fun FavoritesScreen(onOpenAnime: (Int) -> Unit, onOpenCharacter: (id: Int, name:
 
     Column(Modifier.fillMaxSize()) {
         ScreenTitle("Favourites")
+        if (!loggedIn) {
+            com.ricky.kanbu.ui.components.SignInToSync("Favourite characters and episode notes", onLogin)
+            return@Column
+        }
         KanbuTabs(listOf("Characters ${favorites.size}", "Notes ${notes.size}", "Most favourited"), tab, { tab = it })
         // Swipe sideways on the content to change tab.
         Column(Modifier.fillMaxSize().swipeTabs(3, tab) { tab = it }) {

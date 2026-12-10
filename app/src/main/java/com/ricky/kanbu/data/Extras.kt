@@ -13,6 +13,46 @@ data class Song(val opening: Boolean, val text: String) {
         get() = Regex("\\((eps?\\s[^)]*)\\)\\s*$").find(text)?.groupValues?.get(1)
 }
 
+/** An episode screenshot: [title] is the episode's name. */
+@Serializable
+data class Still(val title: String, val url: String)
+
+/** A user review from MyAnimeList ([source] "mal", via Jikan) or AniList ("anilist"). [score] is out of 10; [helpful] is the site's own count. */
+@Serializable
+data class Review(
+    val source: String,
+    val author: String,
+    val avatar: String?,
+    val score: Int?,
+    val summary: String,
+    val body: String,
+    /** Epoch seconds, for sorting; 0 if unknown. */
+    val date: Long,
+    val url: String,
+    val helpful: Int,
+    val spoiler: Boolean = false,
+    val tags: List<String> = emptyList(),
+) {
+    companion object {
+        const val MAL = "mal"
+        const val ANILIST = "anilist"
+    }
+}
+
+/** Plain text from a review written in AniList markdown/HTML: no tags, images, spoiler marks or link syntax. */
+fun cleanReviewText(text: String): String = text
+    .replace(Regex("(?i)<br\\s*/?>"), "\n")
+    .replace(Regex("<[^>]+>"), "")
+    .replace(Regex("(?i)img\\d*%?\\(([^)]*)\\)"), "")
+    .replace(Regex("(?i)(youtube|webm)\\([^)]*\\)"), "")
+    .replace(Regex("\\[([^\\]]*)\\]\\([^)]*\\)"), "$1")
+    .replace("~!", "").replace("!~", "").replace("~~~", "")
+    .replace(Regex("(\\*\\*|__|~~)"), "")
+    .replace(Regex("(?m)^#+\\s*"), "")
+    .replace("&nbsp;", " ").replace("&amp;", "&").replace("&quot;", "\"").replace("&#039;", "'").replace("&lt;", "<").replace("&gt;", ">")
+    .replace(Regex("\\n{3,}"), "\n\n")
+    .trim()
+
 @Serializable
 data class NewsItem(val title: String, val url: String, val image: String?, val excerpt: String, val date: String)
 

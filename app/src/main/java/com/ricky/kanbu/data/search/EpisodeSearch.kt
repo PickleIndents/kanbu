@@ -127,6 +127,12 @@ class EpisodeSearch(
 
     suspend fun pickFile(files: List<DebridFile>, episode: Int): DebridFile? = client.pickFile(files, episode)
 
+    private val lastPicks = java.util.concurrent.ConcurrentHashMap<Int, EpisodeSource>()
+
+    /** The source last played for a show (kept until the app closes), so Next Episode can reuse a batch. */
+    fun rememberPick(malId: Int, source: EpisodeSource) { lastPicks[malId] = source }
+    fun lastPick(malId: Int): EpisodeSource? = lastPicks[malId]
+
     /** TorBox and Premiumize can say what's cached; the Worker uses the key for that request only. */
     private fun cacheHeaders(service: DebridService?): Map<String, String> {
         val name = when (service) {

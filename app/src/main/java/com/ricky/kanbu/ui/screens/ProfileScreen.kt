@@ -1,5 +1,11 @@
 package com.ricky.kanbu.ui.screens
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.Icons
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.border
@@ -87,8 +93,8 @@ fun ProfileScreen(onBack: () -> Unit = {}) {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         KanbuTopBar("Settings", onBack = onBack)
-        TitlesPanel()
 
+        SectionLabel("Accounts & sync")
         Panel {
             Text("MyAnimeList", style = MaterialTheme.typography.titleMedium, color = Color.White)
             Spacer(Modifier.height(8.dp))
@@ -150,14 +156,10 @@ fun ProfileScreen(onBack: () -> Unit = {}) {
             }
         }
 
-        AniListPanel()
         if (loggedIn) CloudSyncPanel()
-        AppearancePanel()
-        NotificationsPanel()
-        DebridPanel()
-        StoragePanel()
-
-        Panel {
+        AniListPanel()
+        // List counts come from your MAL list, so like Stats they show only while signed in.
+        if (loggedIn) Panel {
             Text("Your list", style = MaterialTheme.typography.titleMedium, color = Color.White)
             Spacer(Modifier.height(8.dp))
             ListStatus.entries.forEach { s ->
@@ -172,6 +174,20 @@ fun ProfileScreen(onBack: () -> Unit = {}) {
             Spacer(Modifier.height(6.dp))
             Text("$episodes episodes watched", color = Kanbu.TextDim, fontSize = 13.sp)
         }
+
+        SectionLabel("Appearance")
+        Panel { ThemeColorPicker() }
+        AppearancePanel()
+        TitlesPanel()
+
+        SectionLabel("Notifications")
+        NotificationsPanel()
+
+        SectionLabel("Playback & debrid")
+        DebridPanel()
+
+        SectionLabel("Storage")
+        StoragePanel()
 
         Spacer(Modifier.height(16.dp))
     }
@@ -349,15 +365,7 @@ private fun AppearancePanel() {
         Text("How anime show on Home, Discover lists, search and other collection pages", color = Kanbu.TextDim, fontSize = 13.sp)
         Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(false to "Grid", true to "List").forEach { (list, label) ->
-                val on = list == listView
-                Text(
-                    label, color = if (on) Color.White else Kanbu.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(6.dp))
-                        .background(if (on) Kanbu.Accent.copy(alpha = 0.3f) else Kanbu.CardRaised)
-                        .border(if (on) 2.dp else 0.dp, if (on) Kanbu.Accent else Color.Transparent, RoundedCornerShape(6.dp))
-                        .clickable { app.settings.setListView(list) }
-                        .padding(vertical = 10.dp),
-                )
+                ChoiceButton(label, list == listView, Modifier.weight(1f)) { app.settings.setListView(list) }
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -373,6 +381,100 @@ private fun AppearancePanel() {
     }
 }
 
+/** "Theme": Custom (opens a colour picker) and the preset colours, four to a row; the chosen one has a ring and a tick. */
+@Composable
+private fun ThemeColorPicker() {
+    val context = LocalContext.current
+    val app = remember { context.appContainer() }
+    val haptics = com.ricky.kanbu.ui.components.rememberHaptics()
+    val current by app.settings.themeColor.collectAsState()
+    var customOpen by remember { mutableStateOf(false) }
+    Text("Theme", style = MaterialTheme.typography.titleMedium, color = Color.White)
+    Text("The colour of buttons, links, tabs and highlights", color = Kanbu.TextDim, fontSize = 13.sp)
+    Spacer(Modifier.height(10.dp))
+    val swatches: List<Triple<String, String, Color>> =
+        listOf(Triple("CUSTOM", "Custom", Color(app.settings.customThemeColor))) +
+            com.ricky.kanbu.ui.theme.ThemeColor.entries.map { Triple(it.name, it.label, Color(it.accent)) }
+    swatches.chunked(4).forEach { row ->
+        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+            row.forEach { (key, label, color) ->
+                val on = key == current
+                Column(
+                    Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable {
+                        haptics.tick()
+                        if (key == "CUSTOM") customOpen = true else app.settings.setThemeColor(key)
+                    }.padding(vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(
+                        Modifier.size(50.dp).clip(CircleShape)
+                            .border(if (on) 2.dp else 0.dp, if (on) color else Color.Transparent, CircleShape).padding(5.dp)
+                            .clip(CircleShape).background(color),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val onColor = if (color.luminance() > 0.6f) Color.Black else Color.White
+                        when {
+                            on -> Icon(Icons.Filled.Check, "Selected", tint = onColor, modifier = Modifier.size(20.dp))
+                            key == "CUSTOM" -> Icon(Icons.Filled.Edit, null, tint = onColor, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(label, color = if (on) Color.White else Kanbu.TextDim, fontSize = 13.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium)
+                }
+            }
+            repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+        }
+    }
+    if (customOpen) CustomColorDialog(app.settings.customThemeColor, onDismiss = { customOpen = false }) { argb ->
+        app.settings.setThemeColor("CUSTOM", argb)
+        customOpen = false
+    }
+}
+
+/** Hue, saturation and brightness sliders with a live preview, or a hex code typed in. */
+@Composable
+private fun CustomColorDialog(initial: Long, onDismiss: () -> Unit, onPick: (Long) -> Unit) {
+    val start = remember { FloatArray(3).also { android.graphics.Color.colorToHSV(initial.toInt(), it) } }
+    var hue by remember { mutableStateOf(start[0]) }
+    var sat by remember { mutableStateOf(start[1].coerceAtLeast(0.15f)) }
+    var value by remember { mutableStateOf(start[2].coerceAtLeast(0.35f)) }
+    val argb = android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, value)).toLong() and 0xFFFFFFFFL
+    var hex by remember { mutableStateOf("%06X".format(argb and 0xFFFFFF)) }
+    val sliderColors = androidx.compose.material3.SliderDefaults.colors(thumbColor = Color(argb), activeTrackColor = Color(argb), inactiveTrackColor = Kanbu.CardRaised)
+    fun syncHex() { hex = "%06X".format((android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, value)).toLong() and 0xFFFFFF)) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Kanbu.Card,
+        title = { Text("Custom colour", color = Color.White, fontWeight = FontWeight.Bold) },
+        text = {
+            Column {
+                Box(Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(8.dp)).background(Color(argb)))
+                Spacer(Modifier.height(12.dp))
+                Text("Hue", color = Kanbu.TextDim, fontSize = 13.sp)
+                androidx.compose.material3.Slider(hue, { hue = it; syncHex() }, valueRange = 0f..360f, colors = sliderColors)
+                Text("Saturation", color = Kanbu.TextDim, fontSize = 13.sp)
+                androidx.compose.material3.Slider(sat, { sat = it; syncHex() }, valueRange = 0.15f..1f, colors = sliderColors)
+                Text("Brightness", color = Kanbu.TextDim, fontSize = 13.sp)
+                androidx.compose.material3.Slider(value, { value = it; syncHex() }, valueRange = 0.35f..1f, colors = sliderColors)
+                androidx.compose.material3.OutlinedTextField(
+                    value = hex,
+                    onValueChange = { text ->
+                        hex = text.removePrefix("#").uppercase().filter { it in "0123456789ABCDEF" }.take(6)
+                        if (hex.length == 6) {
+                            val hsv = FloatArray(3).also { android.graphics.Color.colorToHSV((0xFF000000 or hex.toLong(16)).toInt(), it) }
+                            hue = hsv[0]; sat = hsv[1].coerceAtLeast(0.15f); value = hsv[2].coerceAtLeast(0.35f)
+                        }
+                    },
+                    label = { Text("Hex") }, prefix = { Text("#") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = { onPick(argb) }) { Text("USE", color = Kanbu.Accent, fontWeight = FontWeight.Bold) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = Kanbu.TextDim) } },
+    )
+}
+
 @Composable
 private fun TitlesPanel() {
     val context = LocalContext.current
@@ -385,16 +487,7 @@ private fun TitlesPanel() {
         // Switcher: one tap picks the language; the example under it shows what titles will look like.
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TitleLanguage.entries.forEach { lang ->
-                val on = lang == current
-                Text(
-                    lang.label, color = if (on) Color.White else Kanbu.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-                    textAlign = TextAlign.Center, maxLines = 1,
-                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(6.dp))
-                        .background(if (on) Kanbu.Accent.copy(alpha = 0.3f) else Kanbu.CardRaised)
-                        .border(if (on) 2.dp else 0.dp, if (on) Kanbu.Accent else Color.Transparent, RoundedCornerShape(6.dp))
-                        .clickable { app.settings.setTitleLanguage(lang) }
-                        .padding(vertical = 10.dp),
-                )
+                ChoiceButton(lang.label, lang == current, Modifier.weight(1f)) { app.settings.setTitleLanguage(lang) }
             }
         }
         Text(current.example, color = Kanbu.TextDim, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
@@ -433,6 +526,32 @@ private fun NotificationsPanel() {
             )
         }
     }
+}
+
+/**
+ * One choice of a set (Grid / List, title language): styled like the app's other buttons, bold capitals on square-ish
+ * corners; the chosen one is a solid button in the theme colour, the others plain.
+ */
+@Composable
+private fun ChoiceButton(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val haptics = com.ricky.kanbu.ui.components.rememberHaptics()
+    Text(
+        label.uppercase(), color = if (selected) Color.White else Kanbu.Text,
+        fontSize = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, textAlign = TextAlign.Center, maxLines = 1,
+        modifier = modifier.clip(RoundedCornerShape(4.dp))
+            .background(if (selected) Kanbu.Primary else Kanbu.CardRaised)
+            .clickable { if (!selected) haptics.tick(); onClick() }
+            .padding(vertical = 11.dp),
+    )
+}
+
+/** A group heading above related panels ("APPEARANCE", "STORAGE"…). */
+@Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text.uppercase(), color = Kanbu.TextDim, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.5.sp,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 4.dp),
+    )
 }
 
 @Composable

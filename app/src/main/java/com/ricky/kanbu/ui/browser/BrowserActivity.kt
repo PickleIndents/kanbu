@@ -196,9 +196,15 @@ class BrowserActivity : ComponentActivity() {
         private const val EXTRA_ANIME = "anime"
         private val EPISODE_IN_URL = Regex("(?i)episode[-_ ]?(\\d{1,4})(?!\\d)")
 
-        /** [animeId]: the show the page is for, so a video played in Kanbu's player can update its progress. */
-        fun intent(context: Context, url: String, animeId: Int = 0) =
+        /**
+         * [animeId]: the show the page is for, so a video played in Kanbu's player can update its progress.
+         * [autoPlay]: send the page's video straight to Kanbu's player (Next Episode), whatever the Auto Play setting.
+         */
+        fun intent(context: Context, url: String, animeId: Int = 0, autoPlay: Boolean = false) =
             Intent(context, BrowserActivity::class.java).putExtra(EXTRA_URL, url).putExtra(EXTRA_ANIME, animeId)
+                .putExtra(EXTRA_AUTOPLAY, autoPlay)
+
+        private const val EXTRA_AUTOPLAY = "autoplay"
     }
 
     private var webView: WebView? = null
@@ -251,6 +257,7 @@ class BrowserActivity : ComponentActivity() {
         adblock = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_ADBLOCK, true)
         val start = intent.getStringExtra(EXTRA_URL) ?: return finish()
         animeId = intent.getIntExtra(EXTRA_ANIME, 0)
+        forceAutoPlay = intent.getBooleanExtra(EXTRA_AUTOPLAY, false)
         pageUrl = start
 
         val web = createWebView()
@@ -440,6 +447,8 @@ class BrowserActivity : ComponentActivity() {
 
         override fun onShowCustomView(view: View, callback: CustomViewCallback) {
             if (customView != null) { callback.onCustomViewHidden(); return }
+            // Watching an episode: the site's fullscreen becomes Kanbu's player instead.
+            if (forceAutoPlay && caughtVideo != null) { callback.onCustomViewHidden(); playInKanbu(); return }
             customView = view
             customViewCallback = callback
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -571,7 +580,7 @@ class BrowserActivity : ComponentActivity() {
         runOnUiThread {
             videoFound = true
             // "Auto Play in Kanbu" on: no bar to tap, the video goes straight to Kanbu's player (once per page).
-            if (autoPlayInKanbu && !autoOpenScheduled) {
+            if ((autoPlayInKanbu || forceAutoPlay) && !autoOpenScheduled) {
                 autoOpenScheduled = true
                 val page = pageUrl
                 window.decorView.postDelayed({ if (pageUrl == page && caughtVideo != null && !isFinishing) playInKanbu() }, AUTO_OPEN_DELAY_MS)
@@ -580,6 +589,8 @@ class BrowserActivity : ComponentActivity() {
     }
 
     private var autoOpenScheduled = false
+    /** Opened by Next Episode: the first video found goes to Kanbu's player. */
+    private var forceAutoPlay = false
     private val autoPlayInKanbu: Boolean get() = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_AUTO_KANBU, false)
 
     /** Opens the caught video in Kanbu's player; closing the player comes back to this page. */

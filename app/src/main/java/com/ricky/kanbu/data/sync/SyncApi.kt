@@ -33,6 +33,28 @@ data class SyncFavorite(
     val deleted: Boolean,
 )
 
+/** A show mark (see ShowMark): [kind] is "pinned", "hidden" or "dropped"; [value] is when it was set. */
+@Serializable
+data class SyncMark(
+    @SerialName("anime_id") val animeId: Int,
+    val kind: String,
+    val value: Long,
+    @SerialName("anime_title") val animeTitle: String = "",
+    @SerialName("image_url") val imageUrl: String? = null,
+    @SerialName("updated_at") val updatedAt: Long,
+    val deleted: Boolean,
+)
+
+@Serializable
+data class MarksPullResponse(
+    val cursor: Long = 0,
+    @SerialName("has_more") val hasMore: Boolean = false,
+    val marks: List<SyncMark> = emptyList(),
+)
+
+@Serializable
+data class MarksPushRequest(val marks: List<SyncMark>)
+
 @Serializable
 data class SignInRequest(
     @SerialName("mal_access_token") val malAccessToken: String,
@@ -95,6 +117,13 @@ class SyncApi(private val http: OkHttpClient, private val json: Json, private va
 
     suspend fun push(token: String, notes: List<SyncNote>, favorites: List<SyncFavorite>): PushResponse =
         json.decodeFromString(call("POST", "/v1/sync", token, json.encodeToString(PushRequest(notes, favorites))))
+
+    /** Show marks changed since [since]. A server without marks answers 404. */
+    suspend fun pullMarks(token: String, since: Long): MarksPullResponse =
+        json.decodeFromString(call("GET", "/v1/marks?since=$since", token))
+
+    suspend fun pushMarks(token: String, marks: List<SyncMark>): PushResponse =
+        json.decodeFromString(call("POST", "/v1/marks", token, json.encodeToString(MarksPushRequest(marks))))
 
     /** The server's JSON export of the user's data. */
     suspend fun export(token: String): String = call("GET", "/v1/export", token)

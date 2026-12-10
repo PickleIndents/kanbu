@@ -1,6 +1,8 @@
 package com.ricky.kanbu.ui.screens
 
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Lock
 import android.app.Activity
 import android.content.ActivityNotFoundException
@@ -127,8 +129,9 @@ private const val PLAYER_PREFS = "kanbu_player"
 
 @Composable
 private fun LockButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
+    val haptics = com.ricky.kanbu.ui.components.rememberHaptics()
     Box(
-        modifier.padding(end = 16.dp).size(48.dp).clip(CircleShape).background(Color(0x99000000)).clickable(onClick = onClick),
+        modifier.padding(end = 16.dp).size(48.dp).clip(CircleShape).background(Color(0x99000000)).clickable { haptics.tick(); onClick() },
         contentAlignment = Alignment.Center,
     ) { Icon(icon, label, tint = Color.White, modifier = Modifier.size(26.dp)) }
 }
@@ -149,7 +152,18 @@ private enum class Fit(val label: String, val mode: Int) {
  */
 @OptIn(UnstableApi::class)
 @Composable
-fun PlayerScreen(url: String, title: String, animeId: Int = 0, episode: Int = 0, webStream: String = "", onBack: () -> Unit) {
+fun PlayerScreen(
+    url: String,
+    title: String,
+    animeId: Int = 0,
+    episode: Int = 0,
+    webStream: String = "",
+    onBack: () -> Unit,
+    /** Plays another episode in this player (replacing this one); null hides Next Episode. */
+    onNext: ((url: String, title: String, episode: Int) -> Unit)? = null,
+    /** Closes the player without reopening the site's page (Next Episode opens the next page itself). */
+    onLeave: () -> Unit = onBack,
+) {
     val context = LocalContext.current
     val web = remember { WebStreams.get(webStream) }
     if (web != null) BackHandler { onBack() }
@@ -263,11 +277,61 @@ fun PlayerScreen(url: String, title: String, animeId: Int = 0, episode: Int = 0,
         else prefs.edit().putLong(resumeKey, pos).apply()
     }
 
+    // Next Episode: the same way this one is being watched. Debrid finds a cached source itself (or shows the
+    // source list); a site stream opens the next episode's page, which hands its video straight back to this player.
+    val totalEpisodes by androidx.compose.runtime.produceState<Int?>(null, animeId) {
+        if (animeId > 0) value = app.library.observe(animeId).first()?.totalEpisodes?.takeIf { it > 0 }
+            ?: runCatching { app.catalog.anime(animeId).episodes?.takeIf { it > 0 } }.getOrNull()
+    }
+    val nextEp = episode + 1
+    val canNext = onNext != null && animeId > 0 && episode > 0 && totalEpisodes.let { it == null || episode < it }
+    var findingNext by remember { mutableStateOf(false) }
+    val haptics = com.ricky.kanbu.ui.components.rememberHaptics()
+    var nextSources by remember { mutableStateOf(false) }
+    var upNextClosed by remember { mutableStateOf(false) }
+    var ended by remember { mutableStateOf(false) }
+    var countdown by remember { mutableStateOf<Int?>(null) }
+    val showTitle = title.substringBeforeLast(" · Episode ").ifBlank { title }
+
+    fun playNext() {
+        if (!canNext || findingNext) return
+        countdown = null
+        savePosition()
+        findingNext = true
+        scope.launch {
+            if (web != null) {
+                val page = app.nextEpisode.sitePage(animeId, web.pageUrl, nextEp)
+                findingNext = false
+                if (page == null) { showHud("Couldn't work out episode $nextEp's page"); return@launch }
+                context.startActivity(com.ricky.kanbu.ui.browser.BrowserActivity.intent(context, page, animeId, autoPlay = true))
+                onLeave()
+            } else {
+                runCatching { app.nextEpisode.debridUrl(animeId, nextEp) }
+                    .onSuccess { link -> onNext?.invoke(link, "$showTitle · Episode $nextEp", nextEp) }
+                    // Nothing plays straight away: let them pick a source for it instead.
+                    .onFailure { showHud(it.message ?: "Couldn't find episode $nextEp"); player.pause(); nextSources = true }
+                findingNext = false
+            }
+        }
+    }
+
+    // When an episode finishes, the next one starts after a short countdown (Cancel stops it).
+    LaunchedEffect(ended, canNext) { if (ended && canNext && countdown == null && !upNextClosed) countdown = 5 }
+    LaunchedEffect(countdown) {
+        val c = countdown ?: return@LaunchedEffect
+        if (c <= 0) playNext() else { delay(1000); if (countdown == c) countdown = c - 1 }
+    }
+
     fun openExternally() {
         player.pause()
         val intent = Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(url), "video/*").putExtra("title", title)
         // MX Player and others read these; site streams need them to play at all.
         web?.headers?.let { h -> intent.putExtra("headers", h.flatMap { listOf(it.key, it.value) }.toTypedArray()) }
+        // A downloaded episode is a file only Kanbu can read: Android won't hand a file:// link to another app.
+        if (url.startsWith("file:")) {
+            Toast.makeText(context, "Downloaded episodes play in Kanbu's player", Toast.LENGTH_SHORT).show()
+            return
+        }
         try {
             context.startActivity(Intent.createChooser(intent, "Open with"))
         } catch (e: ActivityNotFoundException) {
@@ -419,6 +483,11 @@ fun PlayerScreen(url: String, title: String, animeId: Int = 0, episode: Int = 0,
                     Toast.makeText(context, "Videos from websites can't be cast", Toast.LENGTH_LONG).show()
                     return
                 }
+                if (url.startsWith("file:")) {
+                    // The TV can't reach a file stored on the phone.
+                    Toast.makeText(context, "Downloaded episodes can't be cast yet", Toast.LENGTH_LONG).show()
+                    return
+                }
                 val pos = player.currentPosition
                 player.pause()
                 val item = MediaItem.Builder().setUri(url).setMimeType(guessVideoMime(url))
@@ -452,6 +521,7 @@ fun PlayerScreen(url: String, title: String, animeId: Int = 0, episode: Int = 0,
 
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_ENDED) prefs.edit().remove(resumeKey).apply()
+                ended = state == Player.STATE_ENDED
             }
         }
         player.addListener(listener)
@@ -503,7 +573,7 @@ fun PlayerScreen(url: String, title: String, animeId: Int = 0, episode: Int = 0,
                         setBackgroundResource(outValue.resourceId)
                         val size = (48 * ctx.resources.displayMetrics.density).toInt()
                         layoutParams = android.widget.LinearLayout.LayoutParams(size, size)
-                        setOnClickListener { onClick() }
+                        setOnClickListener { v -> v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY); onClick() }
                     }
                     bar.addView(barButton(androidx.media3.ui.R.drawable.exo_styled_controls_subtitle_on, "Subtitles") { showSubPanel = true }, 0)
                     fitButton = barButton(fitIcon(fit), "Fullscreen: fit, zoom or stretch") { setFit(Fit.entries[(fit.ordinal + 1) % Fit.entries.size]) }
@@ -524,7 +594,7 @@ fun PlayerScreen(url: String, title: String, animeId: Int = 0, episode: Int = 0,
                         val pad = (8 * ctx.resources.displayMetrics.density).toInt()
                         setPadding(pad, pad, pad, pad)
                         contentDescription = "Elapsed time; tap for time left"
-                        setOnClickListener { showRemaining = !showRemaining; updateClock() }
+                        setOnClickListener { v -> v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY); showRemaining = !showRemaining; updateClock() }
                     }
                     timeRow.addView(clockView, 0)
                     (total.parent as? ViewGroup)?.removeView(total)
@@ -535,6 +605,17 @@ fun PlayerScreen(url: String, title: String, animeId: Int = 0, episode: Int = 0,
                         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT,
                     ))
                     updateClock()
+                }
+                // The player's own buttons (play/pause, back/forward 10s, settings): a tick when tapped; their click still runs.
+                listOf(
+                    androidx.media3.ui.R.id.exo_play_pause, androidx.media3.ui.R.id.exo_rew, androidx.media3.ui.R.id.exo_ffwd,
+                    androidx.media3.ui.R.id.exo_rew_with_amount, androidx.media3.ui.R.id.exo_ffwd_with_amount,
+                    androidx.media3.ui.R.id.exo_settings, androidx.media3.ui.R.id.exo_prev, androidx.media3.ui.R.id.exo_next,
+                ).forEach { id ->
+                    view.findViewById<android.view.View>(id)?.setOnTouchListener { v, e ->
+                        if (e.action == android.view.MotionEvent.ACTION_UP && v.isEnabled) v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                        false
+                    }
                 }
                 seekMarks = SeekBarMarks.attach(view, player)
                 PlayerGestureFrame(ctx, gestures).apply {
@@ -581,12 +662,15 @@ fun PlayerScreen(url: String, title: String, animeId: Int = 0, episode: Int = 0,
             // Title bar shows and hides with the player's controls.
             if (controlsVisible || error != null) {
                 Row(Modifier.fillMaxWidth().background(Color(0x88000000)).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
+                    IconButton(onClick = { haptics.tick(); onBack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
                     Text(
                         title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
                         overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                     )
-                    IconButton(onClick = { (activity as? MainActivity)?.enterPip() }) {
+                    if (canNext) IconButton(onClick = { haptics.confirm(); playNext() }, enabled = !findingNext) {
+                        Icon(Icons.Filled.SkipNext, "Next episode", tint = Color.White)
+                    }
+                    IconButton(onClick = { haptics.tick(); (activity as? MainActivity)?.enterPip() }) {
                         Icon(Icons.Filled.PictureInPictureAlt, "Picture-in-picture", tint = Color.White)
                     }
                     if (castContext != null) {
@@ -595,7 +679,7 @@ fun PlayerScreen(url: String, title: String, animeId: Int = 0, episode: Int = 0,
                             modifier = Modifier.size(48.dp),
                         )
                     }
-                    IconButton(onClick = ::openExternally) { Icon(Icons.AutoMirrored.Filled.OpenInNew, "Open in another app", tint = Color.White) }
+                    IconButton(onClick = { haptics.tick(); openExternally() }) { Icon(Icons.AutoMirrored.Filled.OpenInNew, "Open in another app", tint = Color.White) }
                 }
             }
 
@@ -610,11 +694,38 @@ fun PlayerScreen(url: String, title: String, animeId: Int = 0, episode: Int = 0,
             }
             skipButton?.let { (label, target) ->
                 Button(
-                    onClick = { player.seekTo(target.coerceAtMost(player.duration.takeIf { it > 0 } ?: target)) },
+                    onClick = { haptics.tick(); player.seekTo(target.coerceAtMost(player.duration.takeIf { it > 0 } ?: target)) },
                     modifier = Modifier.align(Alignment.BottomEnd).padding(end = 24.dp, bottom = 96.dp),
                     shape = RoundedCornerShape(4.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xCC000000), contentColor = Color.White),
                 ) { Text(label, fontWeight = FontWeight.Bold) }
+            }
+
+            // Up next: during the ending, in the last 90 seconds, or once it's over (with the countdown).
+            val dur = player.duration
+            val inEnding = skip?.ending?.let { position in it } == true || (dur > 0 && dur - position < 90_000L)
+            if (canNext && error == null && !casting && !upNextClosed && (ended || inEnding || findingNext)) {
+                Row(
+                    Modifier.align(Alignment.BottomEnd).padding(end = 24.dp, bottom = if (skipButton != null) 152.dp else 96.dp)
+                        .clip(RoundedCornerShape(4.dp)).background(Color(0xCC000000)),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = { haptics.confirm(); playNext() }, enabled = !findingNext) {
+                        Icon(Icons.Filled.SkipNext, null, tint = Color.White)
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            when {
+                                findingNext -> "Finding episode $nextEp…"
+                                countdown != null -> "Episode $nextEp in ${countdown}s"
+                                else -> "Next: Episode $nextEp"
+                            },
+                            color = Color.White, fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    if (!findingNext) IconButton(onClick = { haptics.tick(); countdown = null; upNextClosed = true }) {
+                        Icon(Icons.Filled.Close, if (countdown != null) "Cancel" else "Hide", tint = Kanbu.TextDim)
+                    }
+                }
             }
 
             error?.let {
@@ -625,13 +736,25 @@ fun PlayerScreen(url: String, title: String, animeId: Int = 0, episode: Int = 0,
                     Text(it, color = Color.White, fontSize = 15.sp, textAlign = TextAlign.Center)
                     Spacer(Modifier.height(12.dp))
                     Button(
-                        onClick = ::openExternally,
+                        onClick = { haptics.tick(); openExternally() },
                         shape = RoundedCornerShape(4.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Kanbu.Primary, contentColor = Color.White),
                     ) { Text("Open in VLC / MX Player", fontWeight = FontWeight.Bold) }
                 }
             }
         }
+    }
+
+    if (nextSources) {
+        PlayEpisodeDialog(
+            malId = animeId,
+            showTitle = showTitle,
+            startEpisode = nextEp,
+            totalEpisodes = totalEpisodes,
+            onPlay = { link, t, ep -> nextSources = false; onNext?.invoke(link, t, ep) },
+            onSettings = { nextSources = false },
+            onDismiss = { nextSources = false },
+        )
     }
 
     if (showSubPanel) {

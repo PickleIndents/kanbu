@@ -124,6 +124,18 @@ fun ErrorBox(message: String, onRetry: () -> Unit, modifier: Modifier = Modifier
     }
 }
 
+/** In place of anything kept on Kanbu's sync server (stats, favourites, notes) while signed out of MyAnimeList. */
+@Composable
+fun SignInToSync(what: String, onLogin: () -> Unit, modifier: Modifier = Modifier) {
+    EmptyState(
+        "Sign in to MyAnimeList",
+        "$what sync to your account through Kanbu. Sign in with MyAnimeList to see them on every device.",
+        modifier,
+        action = "Login to MAL to sync",
+        onAction = onLogin,
+    )
+}
+
 @Composable
 fun EmptyState(
     title: String,
@@ -221,12 +233,14 @@ fun KanbuTopBar(
 /** Full-width checkbox strip under a toolbar, e.g. "Hide Already Added": the app's style for show/hide filters. */
 @Composable
 fun CheckboxBar(label: String, checked: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    val haptics = rememberHaptics()
+    val toggle: (Boolean) -> Unit = { haptics.tick(); onChange(it) }
     Row(
-        modifier.fillMaxWidth().background(Kanbu.Card).clickable { onChange(!checked) }.padding(start = 4.dp, end = 12.dp),
+        modifier.fillMaxWidth().background(Kanbu.Card).clickable { toggle(!checked) }.padding(start = 4.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         androidx.compose.material3.Checkbox(
-            checked, onChange,
+            checked, toggle,
             colors = androidx.compose.material3.CheckboxDefaults.colors(checkedColor = Kanbu.Accent, checkmarkColor = Kanbu.Background, uncheckedColor = Kanbu.TextDim),
         )
         Text(label, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
@@ -285,12 +299,13 @@ fun LinkText(text: String, onClick: () -> Unit, color: Color = Color.White) {
 
 @Composable
 fun OutlineChip(text: String, onClick: () -> Unit, selected: Boolean = false, small: Boolean = false, logo: String? = null) {
+    val haptics = rememberHaptics()
     val modifier = Modifier
         .height(if (small) 30.dp else 32.dp)
         .clip(RoundedCornerShape(4.dp))
         .background(if (selected) Kanbu.Accent.copy(alpha = 0.25f) else Color.Transparent)
         .border(2.dp, Kanbu.Accent, RoundedCornerShape(4.dp))
-        .clickable(onClick = onClick)
+        .clickable { haptics.tick(); onClick() }
     val label = @Composable { m: Modifier ->
         Text(text, color = Color.White, fontWeight = FontWeight.Bold, fontSize = if (small) 14.sp else 16.sp, modifier = m)
     }
@@ -341,7 +356,7 @@ fun CoverCard(
         (if (width != null) modifier.width(width) else modifier.fillMaxWidth())
             .clip(RoundedCornerShape(if (boxed) CARD_CORNER else 4.dp))
             .then(if (boxed) Modifier.background(Kanbu.Card) else Modifier)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .combinedClickable(onClick = onClick, onLongClick = withLongPressHaptic(onLongClick))
             .padding(bottom = if (boxed) 7.dp else 0.dp),
     ) {
         Box(
@@ -421,7 +436,7 @@ private fun CoverListRow(
 ) {
     Row(
         modifier.fillMaxWidth().height(152.dp).clip(RoundedCornerShape(CARD_CORNER)).background(Kanbu.Card)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+            .combinedClickable(onClick = onClick, onLongClick = withLongPressHaptic(onLongClick)),
     ) {
         Box(Modifier.width(104.dp).fillMaxHeight().background(Kanbu.CardRaised)) {
             AsyncImage(imageUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())

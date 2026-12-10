@@ -21,15 +21,30 @@ import androidx.compose.ui.unit.sp
 import com.ricky.kanbu.R
 import com.ricky.kanbu.data.ListStatus
 
+/** A theme colour: [accent] for links, outlines and highlights; [primary] fills buttons (white text sits on it). */
+enum class ThemeColor(val label: String, val accent: Long, val primary: Long) {
+    OCEAN("Ocean", 0xFF42A5F5, 0xFF2196F3),
+    WHITE("White", 0xFFF5F5F5, 0xFF5F6670),
+    CRIMSON("Crimson", 0xFFE53935, 0xFFC62828),
+    VIOLET("Violet", 0xFFAB47BC, 0xFF8E24AA),
+    EMERALD("Emerald", 0xFF43A047, 0xFF2E7D32),
+    AMBER("Amber", 0xFFFB8C00, 0xFFEF6C00),
+    ROSE("Rose", 0xFFEC407A, 0xFFD81B60),
+}
+
 object Kanbu {
+    /** The theme colour (ARGB). Snapshot state like [oled], so the whole app recolours when it changes. */
+    var accentArgb by mutableStateOf(ThemeColor.OCEAN.accent)
+    var primaryArgb by mutableStateOf(ThemeColor.OCEAN.primary)
+
     /** OLED mode: pure black pages and near-black cards. Snapshot state, so every screen recomposes when it flips. */
     var oled by mutableStateOf(false)
 
     val Background get() = if (oled) Color.Black else Color(0xFF111A29)       // page, toolbar, tabs, bottom bar
     val Card get() = if (oled) Color(0xFF0F1013) else Color(0xFF172233)       // section cards, list rows
     val CardRaised get() = if (oled) Color(0xFF1B1D22) else Color(0xFF1E2C42)
-    val Accent = Color(0xFF42A5F5)        // selected nav item, chip outlines, links
-    val Primary = Color(0xFF2196F3)       // filled buttons
+    val Accent get() = Color(accentArgb)    // selected nav item, chip outlines, links
+    val Primary get() = Color(primaryArgb)  // filled buttons
     val Secondary = Color(0xFF333D4C)     // the "+1" style button
     val Reddish = Color(0xFFE64263)
     val Heart = Color(0xFFFF5E5C)
@@ -100,6 +115,6 @@ private val typography = Typography(
 
 @Composable
 fun KanbuTheme(content: @Composable () -> Unit) {
-    val colorScheme = remember(Kanbu.oled) { colors() }
+    val colorScheme = remember(Kanbu.oled, Kanbu.accentArgb, Kanbu.primaryArgb) { colors() }
     MaterialTheme(colorScheme = colorScheme, typography = typography, content = content)
 }
