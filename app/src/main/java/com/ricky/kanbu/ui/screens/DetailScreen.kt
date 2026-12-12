@@ -273,16 +273,20 @@ private fun DetailContent(
     val haptics = com.ricky.kanbu.ui.components.rememberHaptics()
     val bookmarks by app.settings.bookmarks.collectAsState()
     val castUrl = pickedSite?.url
-    // AnimePahe and AniStream link straight to the show's next episode (or show page) when they find a match.
+    // AnimePahe, AniStream and AnimeSuge link straight to the show's next episode (or show page) when they find a match.
     val openSite: (StreamLink) -> Unit = { site ->
         // Episodes from sites play in Kanbu's own player, the same one debrid uses.
-        if (site.name != ExtraSites.ANIMEPAHE && site.name != ExtraSites.ANISTREAM) openInAppBrowser(context, site.url, anime.malId, autoPlay = true)
+        if (site.name !in ExtraSites.resolved) openInAppBrowser(context, site.url, anime.malId, autoPlay = true)
         else scope.launch {
             val total = anime.episodes?.takeIf { it > 0 }
             val next = ((entry?.watched ?: 0) + 1).let { n -> if (total != null) n.coerceAtMost(total) else n }
-            // AnimePahe answers slowly: say something at once so the tap doesn't look ignored.
-            if (site.name == ExtraSites.ANIMEPAHE) Toast.makeText(context, "Finding episode $next on AnimePahe…", Toast.LENGTH_SHORT).show()
-            val page = if (site.name == ExtraSites.ANIMEPAHE) app.animePahe.pageFor(anime, next) else app.aniStream.pageFor(anime, next)
+            // AnimePahe and AnimeSuge answer slowly: say something at once so the tap doesn't look ignored.
+            if (site.name != ExtraSites.ANISTREAM) Toast.makeText(context, "Finding episode $next on ${site.name}…", Toast.LENGTH_SHORT).show()
+            val page = when (site.name) {
+                ExtraSites.ANIMEPAHE -> app.animePahe.pageFor(anime, next)
+                ExtraSites.ANIMESUGE -> app.animeSuge.pageFor(anime, next)
+                else -> app.aniStream.pageFor(anime, next)
+            }
             openInAppBrowser(context, page ?: site.url, anime.malId, autoPlay = true)
         }
     }

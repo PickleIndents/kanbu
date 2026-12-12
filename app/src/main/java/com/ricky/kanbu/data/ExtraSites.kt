@@ -6,10 +6,14 @@ import com.ricky.kanbu.data.jikan.StreamLink
 /** A site's logo, from Google's favicon service (PNG, so Coil can show it). */
 fun siteLogo(domain: String): String = "https://www.google.com/s2/favicons?sz=64&domain=$domain"
 
-/** Sites shown on every show in the Watch picker's "Sites" tab. Each starts as a search link for the show; AnimePahe and AniStream are resolved to the show's episode page on tap. */
+/** Sites shown on every show in the Watch picker's "Sites" tab. Each starts as a search link for the show; AnimePahe, AniStream and AnimeSuge are resolved to the show's episode page on tap. */
 object ExtraSites {
     const val ANIMEPAHE = "AnimePahe"
     const val ANISTREAM = "AniStream"
+    const val ANIMESUGE = "AnimeSuge"
+
+    /** Sites whose tap is resolved to the show's episode page rather than opening the search link. */
+    val resolved = setOf(ANIMEPAHE, ANISTREAM, ANIMESUGE)
 
     private data class Site(val name: String, val searchUrl: String, val features: List<String>, val color: String? = null)
 
@@ -17,6 +21,8 @@ object ExtraSites {
         Site(ANIMEPAHE, "https://animepahe.ch/?s=", listOf("Hard subs", "Dub", "1080p")),
         // Its search page ignores URL queries; tapping it resolves the episode link instead (AniStream.pageFor).
         Site(ANISTREAM, "https://anistream.one/search?q=", listOf("Soft subs", "Dub", "1080p")),
+        // Resolved by MAL ID on tap (AnimeSuge.pageFor); its search page is the fallback.
+        Site(ANIMESUGE, "https://animesuge.cz/filter?keyword=", listOf("Soft subs", "Dub", "1080p")),
     )
 
     val names: Set<String> = sites.map { it.name }.toSet()

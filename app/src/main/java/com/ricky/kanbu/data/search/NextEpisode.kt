@@ -13,6 +13,7 @@ class NextEpisode(
     private val catalog: Catalog,
     private val animePahe: AnimePahe,
     private val aniStream: AniStream,
+    private val animeSuge: AnimeSuge,
 ) {
     /**
      * A playable link for [episode] through the debrid service in use: the batch that had the last episode first
@@ -47,15 +48,19 @@ class NextEpisode(
     }
 
     /**
-     * The page for [episode] on the streaming site [pageUrl] is from: AnimePahe and AniStream are looked up properly;
+     * The page for [episode] on the streaming site [pageUrl] is from: AnimePahe, AniStream and AnimeSuge are looked up properly;
      * elsewhere the episode number in the address goes up by one. Null when the page has no episode to change.
      */
     suspend fun sitePage(malId: Int, pageUrl: String, episode: Int): String? {
         val host = android.net.Uri.parse(pageUrl).host.orEmpty()
-        if (malId > 0 && (host.contains("animepahe") || host.contains("anistream"))) {
+        if (malId > 0 && (host.contains("animepahe") || host.contains("anistream") || host.contains("animesuge"))) {
             runCatching {
                 val anime = catalog.anime(malId)
-                if (host.contains("animepahe")) animePahe.pageFor(anime, episode) else aniStream.pageFor(anime, episode)
+                when {
+                    host.contains("animepahe") -> animePahe.pageFor(anime, episode)
+                    host.contains("animesuge") -> animeSuge.pageFor(anime, episode)
+                    else -> aniStream.pageFor(anime, episode)
+                }
             }.getOrNull()?.let { return it }
         }
         val match = EPISODE_IN_URL.findAll(pageUrl).lastOrNull() ?: return null
