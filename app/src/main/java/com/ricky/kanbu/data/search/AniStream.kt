@@ -19,7 +19,8 @@ class AniStream(context: Context, private val anilist: AniListApi) {
         return if (episode != null && episode > 0) "$BASE/watch/$slug-episode-$episode" else "$BASE/anime/$slug"
     }
 
-    private suspend fun anilistId(malId: Int): Int? {
+    /** The AniList ID for [malId], remembered per show; also used by [AniXo]. */
+    suspend fun anilistId(malId: Int): Int? {
         val key = malId.toString()
         prefs.getInt(key, 0).takeIf { it > 0 }?.let { return it }
         val id = runCatching { anilist.idsForMal(listOf(malId))[malId] }.getOrNull() ?: return null
