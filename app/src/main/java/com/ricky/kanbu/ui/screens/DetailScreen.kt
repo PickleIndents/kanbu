@@ -273,7 +273,7 @@ private fun DetailContent(
     val haptics = com.ricky.kanbu.ui.components.rememberHaptics()
     val bookmarks by app.settings.bookmarks.collectAsState()
     val castUrl = pickedSite?.url
-    // AnimePahe, AniStream, AnimeSuge and AniXo link straight to the show's next episode (or show page) when they find a match.
+    // AnimePahe, AniStream, AnimeSuge, AniXo, JustAnime, Kuroko, AnimeX, AniPM and Yomi link straight to the show's next episode (or show page) when they find a match.
     val openSite: (StreamLink) -> Unit = { site ->
         // Episodes from sites play in Kanbu's own player, the same one debrid uses.
         if (site.name !in ExtraSites.resolved) openInAppBrowser(context, site.url, anime.malId, autoPlay = true)
@@ -281,11 +281,16 @@ private fun DetailContent(
             val total = anime.episodes?.takeIf { it > 0 }
             val next = ((entry?.watched ?: 0) + 1).let { n -> if (total != null) n.coerceAtMost(total) else n }
             // AnimePahe and AnimeSuge answer slowly: say something at once so the tap doesn't look ignored.
-            if (site.name != ExtraSites.ANISTREAM && site.name != ExtraSites.ANIXO) Toast.makeText(context, "Finding episode $next on ${site.name}…", Toast.LENGTH_SHORT).show()
+            if (site.name == ExtraSites.ANIMEPAHE || site.name == ExtraSites.ANIMESUGE) Toast.makeText(context, "Finding episode $next on ${site.name}…", Toast.LENGTH_SHORT).show()
             val page = when (site.name) {
                 ExtraSites.ANIMEPAHE -> app.animePahe.pageFor(anime, next)
                 ExtraSites.ANIMESUGE -> app.animeSuge.pageFor(anime, next)
                 ExtraSites.ANIXO -> app.aniXo.pageFor(anime, next)
+                ExtraSites.JUSTANIME -> app.justAnime.pageFor(anime, next)
+                ExtraSites.KUROKO -> app.kuroko.pageFor(anime, next)
+                ExtraSites.ANIMEX -> app.animeX.pageFor(anime, next)
+                ExtraSites.ANIPM -> app.aniPm.pageFor(anime, next)
+                ExtraSites.YOMI -> app.yomi.pageFor(anime, next)
                 else -> app.aniStream.pageFor(anime, next)
             }
             openInAppBrowser(context, page ?: site.url, anime.malId, autoPlay = true)
@@ -605,6 +610,13 @@ private fun DetailContent(
                 // Kanbu's own downloads for this show (the same as the Downloads button on the cover).
                 OptionItem(Icons.Filled.Download, "Download Manager") { downloadsOpen = true },
                 OptionItem(Icons.AutoMirrored.Filled.OpenInNew, "Open On MyAnimeList") { open(malUrl) },
+                OptionItem(Icons.AutoMirrored.Filled.OpenInNew, "Open On AniList") {
+                    scope.launch {
+                        // AniList has its own IDs; a search for the title if this show's can't be found.
+                        val id = app.aniStream.anilistId(anime.malId)
+                        open(if (id != null) "https://anilist.co/anime/$id" else "https://anilist.co/search/anime?search=${Uri.encode(anime.title)}")
+                    }
+                },
                 if (app.settings.castApp != null) OptionItem(Icons.Filled.Cast, "Change Casting App") { app.settings.castApp = null; castDialog = true } else null,
             ),
             onDismiss = { optionsOpen = false },
@@ -1019,11 +1031,11 @@ private fun AnYmeDialog(title: String, onDismiss: () -> Unit, sideMargin: androi
 }
 
 @Composable
-private fun DialogTile(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, height: androidx.compose.ui.unit.Dp = 50.dp) {
+private fun DialogTile(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, height: androidx.compose.ui.unit.Dp = 50.dp, color: Color = if (selected) Kanbu.Primary else Kanbu.CardRaised) {
     val haptics = com.ricky.kanbu.ui.components.rememberHaptics()
     Box(
         modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(4.dp))
-            .background(if (selected) Kanbu.Primary else Kanbu.CardRaised).clickable { haptics.tick(); onClick() },
+            .background(color).clickable { haptics.tick(); onClick() },
         contentAlignment = Alignment.Center,
     ) {
         Text(text, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, lineHeight = 24.sp)
@@ -1037,12 +1049,7 @@ private fun StatusDialog(current: ListStatus?, onPick: (ListStatus) -> Unit, onR
             listOf(ListStatus.WATCHING, ListStatus.PLANNED, ListStatus.ON_HOLD, ListStatus.COMPLETED, ListStatus.DROPPED).forEach { s ->
                 DialogTile(if (s == ListStatus.ON_HOLD) "On Hold" else s.label, s == current, { onPick(s) })
             }
-            if (onRemove != null) {
-                Text(
-                    "Remove from list", color = Kanbu.Reddish, fontSize = 16.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(2.dp)).clickable(onClick = onRemove).padding(vertical = 10.dp),
-                )
-            }
+            if (onRemove != null) DialogTile("Remove from list", selected = false, onClick = onRemove, color = Kanbu.Reddish)
         }
     }
 }

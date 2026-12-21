@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -56,6 +57,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -198,6 +200,9 @@ fun OutlineAccentButton(
 /** Opens the side menu; provided by the root so every screen's hamburger works. */
 val LocalOpenDrawer = staticCompositionLocalOf<() -> Unit> { {} }
 
+/** True when the side menu has something new (an unread blog post or an app update); the menu button shows a dot. */
+val LocalMenuPing = compositionLocalOf { false }
+
 @Composable
 fun KanbuTopBar(
     title: String,
@@ -211,11 +216,21 @@ fun KanbuTopBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = { onBack?.invoke() ?: openDrawer() }, modifier = Modifier.size(56.dp)) {
-            Icon(
-                if (onBack != null) Icons.AutoMirrored.Filled.ArrowBack else Icons.Filled.Menu,
-                contentDescription = if (onBack != null) "Back" else "Open menu",
-                tint = Color.White,
-            )
+            val ping = onBack == null && LocalMenuPing.current
+            Box {
+                Icon(
+                    if (onBack != null) Icons.AutoMirrored.Filled.ArrowBack else Icons.Filled.Menu,
+                    contentDescription = if (onBack != null) "Back" else if (ping) "Open menu, something new" else "Open menu",
+                    tint = Color.White,
+                )
+                if (ping) {
+                    Box(
+                        Modifier.align(Alignment.TopEnd).offset(x = 3.dp, y = (-2).dp).size(10.dp)
+                            .border(2.dp, Kanbu.Background, androidx.compose.foundation.shape.CircleShape)
+                            .padding(1.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Kanbu.Accent),
+                    )
+                }
+            }
         }
         Spacer(Modifier.width(16.dp))
         Text(
@@ -298,13 +313,14 @@ fun LinkText(text: String, onClick: () -> Unit, color: Color = Color.White) {
 }
 
 @Composable
-fun OutlineChip(text: String, onClick: () -> Unit, selected: Boolean = false, small: Boolean = false, logo: String? = null) {
+fun OutlineChip(text: String, onClick: () -> Unit, selected: Boolean = false, small: Boolean = false, logo: String? = null, pill: Boolean = false) {
     val haptics = rememberHaptics()
+    val shape = if (pill) RoundedCornerShape(50) else RoundedCornerShape(4.dp)
     val modifier = Modifier
         .height(if (small) 30.dp else 32.dp)
-        .clip(RoundedCornerShape(4.dp))
+        .clip(shape)
         .background(if (selected) Kanbu.Accent.copy(alpha = 0.25f) else Color.Transparent)
-        .border(2.dp, Kanbu.Accent, RoundedCornerShape(4.dp))
+        .border(2.dp, Kanbu.Accent, shape)
         .clickable { haptics.tick(); onClick() }
     val label = @Composable { m: Modifier ->
         Text(text, color = Color.White, fontWeight = FontWeight.Bold, fontSize = if (small) 14.sp else 16.sp, modifier = m)

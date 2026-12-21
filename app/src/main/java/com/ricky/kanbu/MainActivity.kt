@@ -46,6 +46,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.FilterAlt
 import androidx.compose.material.icons.filled.Sell
 import androidx.compose.material.icons.filled.ThumbUp
@@ -177,7 +178,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             KanbuTheme {
                 var intro by rememberSaveable { mutableStateOf(playIntro) }
                 Box(Modifier.fillMaxSize()) {
-                    KanbuRoot(pendingAnime.value, { pendingAnime.value = null }, pendingWebStream.value) { pendingWebStream.value = null }
+                    KanbuRoot(pendingAnime.value, { pendingAnime.value = null }, pendingWebStream.value, introDone = !intro) { pendingWebStream.value = null }
                     AnimatedVisibility(intro, enter = EnterTransition.None, exit = fadeOut(tween(250))) {
                         BootAnimation(onDone = { intro = false })
                     }
@@ -211,6 +212,12 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         com.ricky.kanbu.ui.player.PipState.inPip.value = isInPictureInPictureMode
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Back from a site's page without its video: there's no next episode to stay in landscape for.
+        if (pendingWebStream.value == null) com.ricky.kanbu.ui.screens.PlayerWindow.nextCancelled(this)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -301,6 +308,7 @@ private fun KanbuRoot(
     pendingAnime: Int?,
     onPendingHandled: () -> Unit,
     pendingWebStream: PendingWebStream?,
+    introDone: Boolean,
     onWebStreamHandled: () -> Unit,
 ) {
     val nav = rememberNavController()
@@ -313,7 +321,12 @@ private fun KanbuRoot(
     val openCharacter: (Int, String, Int) -> Unit = { id, name, animeId ->
         nav.navigate("character/$id?name=${android.net.Uri.encode(name)}&anime=$animeId")
     }
-    com.ricky.kanbu.ui.components.UpdateNotice()
+    com.ricky.kanbu.ui.components.UpdateNotice(introDone, watching = pendingWebStream != null || route?.startsWith("player") == true)
+    val rootApp = LocalContext.current.appContainer()
+    val blogUnread by rootApp.blog.unread.collectAsState()
+    val pendingUpdate by rootApp.updater.pending.collectAsState()
+    // Checks for new blog posts once per start, for the menu dots.
+    LaunchedEffect(Unit) { runCatching { rootApp.blog.posts() } }
 
     val goTab: (String) -> Unit = { r ->
         nav.navigate(r) {
@@ -375,6 +388,7 @@ private fun KanbuRoot(
     ) {
         CompositionLocalProvider(
             LocalOpenDrawer provides { scope.launch { drawer.open() } },
+            com.ricky.kanbu.ui.components.LocalMenuPing provides (blogUnread || pendingUpdate != null),
             LocalTitleLanguage provides titleLanguage,
         ) {
             Scaffold(
@@ -389,8 +403,9 @@ private fun KanbuRoot(
                 // Without the bottom bar, the screen must keep clear of the system navigation bar itself.
                 val showBottomBar = tabs.any { it.route == route }
                 // Fixed gap under the hidden status bar; the player stays full-screen.
-                val topGap = if (route?.startsWith("player") == true) 0.dp else 24.dp
-                Box(Modifier.padding(padding).padding(top = topGap).then(if (showBottomBar) Modifier else Modifier.navigationBarsPadding())) {
+                val inPlayer = route?.startsWith("player") == true
+                val topGap = if (inPlayer) 0.dp else 24.dp
+                Box(Modifier.padding(padding).padding(top = topGap).then(if (showBottomBar || inPlayer) Modifier else Modifier.navigationBarsPadding())) {
                 val offline by LocalContext.current.appContainer().catalog.cache.offline.collectAsState()
                 Column(Modifier.fillMaxSize()) {
                 if (offline && route?.startsWith("player") != true) {
@@ -457,6 +472,9 @@ private fun KanbuRoot(
                             navArgument("ep") { type = NavType.IntType; defaultValue = 0 },
                             navArgument("web") { defaultValue = "" },
                         ),
+                        // One episode replaces another at once: no fade that shows the page behind.
+                        enterTransition = { EnterTransition.None },
+                        exitTransition = { androidx.compose.animation.ExitTransition.None },
                     ) { entry ->
                         val args = entry.arguments
                         val webId = args?.getString("web").orEmpty()
@@ -468,12 +486,11 @@ private fun KanbuRoot(
                             episode = args?.getInt("ep") ?: 0,
                             webStream = webId,
                             // Next Episode replaces this player with the next one, so Back still goes where it did.
-                            onNext = { nextUrl, nextTitle, nextEp ->
-                                nav.popBackStack()
+                            onNext = { nextUrl, nextTitle, nextEp, nextWeb ->
                                 nav.navigate(
                                     "player?url=${android.net.Uri.encode(nextUrl)}&title=${android.net.Uri.encode(nextTitle)}" +
-                                        "&anime=${args?.getInt("anime") ?: 0}&ep=$nextEp",
-                                )
+                                        "&anime=${args?.getInt("anime") ?: 0}&ep=$nextEp&web=$nextWeb",
+                                ) { popUpTo(entry.destination.id) { inclusive = true } }
                             },
                             onLeave = { nav.popBackStack() },
                             onBack = {
@@ -611,8 +628,8 @@ private fun KanbuDrawer(onNavigate: (String) -> Unit, onOpenAnime: (Int) -> Unit
     val library by app.library.observeAll().collectAsState(initial = emptyList())
     val showAdult by app.settings.showAdult.collectAsState()
     val blogUnread by app.blog.unread.collectAsState()
-    // Checks for new blog posts once, for the side menu's dot.
-    LaunchedEffect(Unit) { runCatching { app.blog.posts() } }
+    val pendingUpdate by app.updater.pending.collectAsState()
+    var showUpdate by remember { mutableStateOf(false) }
     var confirmAdult by remember { mutableStateOf(false) }
     var avatar by remember { mutableStateOf(app.auth.avatarUrl) }
     LaunchedEffect(loggedIn) {
@@ -623,6 +640,8 @@ private fun KanbuDrawer(onNavigate: (String) -> Unit, onOpenAnime: (Int) -> Unit
             avatar = me.picture
         }
     }
+
+    if (showUpdate) pendingUpdate?.let { com.ricky.kanbu.ui.components.UpdateDialog(it, onClose = { showUpdate = false }) }
 
     ModalDrawerSheet(Modifier.width(314.dp), drawerContainerColor = Kanbu.Background, drawerShape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp)) {
         // Everything scrolls except Settings, which stays pinned to the bottom.
@@ -646,6 +665,9 @@ private fun KanbuDrawer(onNavigate: (String) -> Unit, onOpenAnime: (Int) -> Unit
             }
             if (!loggedIn) {
                 DrawerItem(Icons.Filled.Sync, "Sign in to MyAnimeList", "Sync your list, notes and favorites", Kanbu.Accent) { onNavigate("settings") }
+            }
+            pendingUpdate?.let { update ->
+                DrawerItem(Icons.Filled.SystemUpdate, "Update available", "Kanbu ${update.versionName}", Kanbu.Accent, Kanbu.Accent, dot = true, dotLabel = "New update") { showUpdate = true }
             }
             DrawerItem(Icons.Filled.Favorite, "Favorites", "Shows and Characters") { onNavigate("favorites") }
             DrawerItem(Icons.Filled.Bookmarks, "Bookmarks", "Shows you bookmarked") { onNavigate("list/bookmarks") }
@@ -726,7 +748,7 @@ private fun KanbuDrawer(onNavigate: (String) -> Unit, onOpenAnime: (Int) -> Unit
 private val DRAWER_ROW_HEIGHT = 49.dp
 
 @Composable
-private fun DrawerItem(icon: ImageVector, title: String, subtitle: String?, titleColor: Color = Color.White, iconTint: Color = Color.White, dot: Boolean = false, onClick: () -> Unit) {
+private fun DrawerItem(icon: ImageVector, title: String, subtitle: String?, titleColor: Color = Color.White, iconTint: Color = Color.White, dot: Boolean = false, dotLabel: String = "New post", onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().height(DRAWER_ROW_HEIGHT).clickable(onClick = onClick).padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -739,7 +761,7 @@ private fun DrawerItem(icon: ImageVector, title: String, subtitle: String?, titl
         }
         if (dot) {
             Spacer(Modifier.width(10.dp))
-            Box(Modifier.size(8.dp).clip(CircleShape).background(Kanbu.Accent).semantics { contentDescription = "New post" })
+            Box(Modifier.size(8.dp).clip(CircleShape).background(Kanbu.Accent).semantics { contentDescription = dotLabel })
         }
     }
 }

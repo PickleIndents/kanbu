@@ -1,6 +1,15 @@
 package com.ricky.kanbu.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Icon
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
+import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -207,17 +216,6 @@ private fun DownloadRow(task: DownloadTask, live: Downloads.Live?, onPlay: () ->
     val total = (live?.total ?: task.totalBytes).takeIf { it > 0 }
     val missing = done && !File(task.filePath).exists()
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(Kanbu.Card).padding(12.dp)) {
-        Text("${task.animeTitle} · Episode ${task.episode}", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(task.fileName, color = Kanbu.TextDim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (!done) {
-            Spacer(Modifier.height(8.dp))
-            LinearProgressIndicator(
-                progress = { if (total != null) (downloaded.toFloat() / total).coerceIn(0f, 1f) else 0f },
-                modifier = Modifier.fillMaxWidth(), color = if (task.status == DownloadTask.STATUS_FAILED) Kanbu.Reddish else Kanbu.Accent,
-                trackColor = Kanbu.CardRaised,
-            )
-        }
-        Spacer(Modifier.height(6.dp))
         val sizes = if (total != null) "${Downloads.formatBytes(downloaded)} of ${Downloads.formatBytes(total)}" else Downloads.formatBytes(downloaded)
         val status = when {
             missing -> "The file was removed from the phone"
@@ -231,7 +229,28 @@ private fun DownloadRow(task: DownloadTask, live: Downloads.Live?, onPlay: () ->
             task.status == DownloadTask.STATUS_PAUSED -> "Paused · $sizes"
             else -> "Failed: ${task.error ?: "unknown error"}"
         }
-        Text(status, color = if (task.status == DownloadTask.STATUS_FAILED || missing) Kanbu.Reddish else Kanbu.Text, fontSize = 13.sp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            DownloadThumbnail(task, playable = done && !missing, onPlay)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(task.animeTitle, color = Color.White, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text("Episode ${task.episode}", color = Kanbu.Accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text(task.fileName, color = Kanbu.TextDim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (done && !missing) Text(status, color = Kanbu.Text, fontSize = 13.sp)
+            }
+        }
+        if (!done) {
+            Spacer(Modifier.height(8.dp))
+            LinearProgressIndicator(
+                progress = { if (total != null) (downloaded.toFloat() / total).coerceIn(0f, 1f) else 0f },
+                modifier = Modifier.fillMaxWidth(), color = if (task.status == DownloadTask.STATUS_FAILED) Kanbu.Reddish else Kanbu.Accent,
+                trackColor = Kanbu.CardRaised,
+            )
+        }
+        if (!done || missing) {
+            Spacer(Modifier.height(6.dp))
+            Text(status, color = if (task.status == DownloadTask.STATUS_FAILED || missing) Kanbu.Reddish else Kanbu.Text, fontSize = 13.sp)
+        }
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             when {
@@ -242,6 +261,29 @@ private fun DownloadRow(task: DownloadTask, live: Downloads.Live?, onPlay: () ->
             }
             Spacer(Modifier.width(4.dp))
             RowButton("DELETE", Kanbu.Reddish, onDelete)
+        }
+    }
+}
+
+/** A frame from the finished episode with a play button on it; the show's cover until then, or if there's no frame to be had. */
+@Composable
+private fun DownloadThumbnail(task: DownloadTask, playable: Boolean, onPlay: () -> Unit) {
+    val context = LocalContext.current
+    val app = remember { context.appContainer() }
+    val haptics = rememberHaptics()
+    val picture by androidx.compose.runtime.produceState<Any?>(null, task.id, playable) {
+        value = (if (playable) app.downloads.thumbnails.of(task) else null)
+            ?: app.library.observe(task.animeId).first()?.imageUrl
+            ?: runCatching { app.catalog.anime(task.animeId).imageUrl }.getOrNull()
+    }
+    Box(
+        Modifier.width(124.dp).height(70.dp).clip(RoundedCornerShape(4.dp)).background(Kanbu.CardRaised)
+            .then(if (playable) Modifier.clickable { haptics.tick(); onPlay() } else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        AsyncImage(picture, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        if (playable) Box(Modifier.size(32.dp).clip(CircleShape).background(Color(0x99000000)), contentAlignment = Alignment.Center) {
+            Icon(Icons.Filled.PlayArrow, "Play episode ${task.episode}", tint = Color.White, modifier = Modifier.size(22.dp))
         }
     }
 }

@@ -47,9 +47,15 @@ import com.ricky.kanbu.ui.theme.Kanbu
 /** How a debrid service is stored as the remembered "service" choice: "debrid:TORBOX". */
 const val DEBRID_CHOICE_PREFIX = "debrid:"
 
-private fun parseColor(hex: String?): Color? = runCatching {
-    Color(android.graphics.Color.parseColor(hex ?: return null))
-}.getOrNull()
+/** The filter pills above the Sites list, in order; ones no site offers are left out. */
+private val SITE_FILTERS = listOf("1080p", "HD", "Dub", "Sub", "Soft subs", "Hard subs")
+
+/** "Sub" covers soft and hard subs too, and "HD" covers 1080p. */
+private fun StreamLink.offers(feature: String): Boolean = feature in features || when (feature) {
+    "Sub" -> features.any { it.endsWith("subs") }
+    "HD" -> "1080p" in features
+    else -> false
+}
 
 /** Picking a debrid service makes the Watch button play episodes through it; picking a site opens it. */
 @Composable
@@ -79,6 +85,7 @@ fun ServicePickerDialog(
         )
     }
     var language by remember { mutableStateOf<String?>(null) }
+    var feature by remember { mutableStateOf<String?>(null) }
     val languages = services.mapNotNull { it.language?.takeIf { l -> l.isNotBlank() } }.distinct().sorted()
     val shown = services.filter { language == null || it.language == language }
     val recommended = services.firstOrNull { it.name == preferred }?.name ?: services.firstOrNull()?.name
@@ -89,7 +96,7 @@ fun ServicePickerDialog(
                 .clip(RoundedCornerShape(4.dp)).background(Kanbu.Background),
         ) {
             Text(
-                "Select Your Preferred Service",
+                "Select Your Preferred Host",
                 color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().background(Kanbu.Card).padding(vertical = 12.dp),
             )
@@ -108,12 +115,20 @@ fun ServicePickerDialog(
             }
             KanbuTabs(tabs.map { it.second }, tabs.indexOfFirst { it.first == tab }.coerceAtLeast(0), { tab = tabs[it].first }, Modifier.fillMaxWidth())
             if (tab == 2) {
+                // Outlined pills that narrow the list to sites offering that; tap again to show them all.
+                val features = SITE_FILTERS.filter { f -> extra.any { it.offers(f) } }
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    features.forEach { f -> OutlineChip(f, { feature = if (feature == f) null else f }, selected = feature == f, pill = true) }
+                }
                 LazyColumn(
                     Modifier.fillMaxWidth().weight(1f, fill = false),
                     contentPadding = PaddingValues(12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(extra, key = { it.name }) { s ->
+                    items(extra.filter { s -> feature?.let(s::offers) ?: true }, key = { it.name }) { s ->
                         ServiceCard(s, recommended = s.name == current, badge = "Selected", selected = s.name == current) { onPick(s, rememberAll) }
                     }
                 }
@@ -135,8 +150,8 @@ fun ServicePickerDialog(
                 Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                OutlineChip("All", { language = null }, selected = language == null)
-                languages.forEach { l -> OutlineChip(l, { language = if (language == l) null else l }, selected = language == l) }
+                OutlineChip("All", { language = null }, selected = language == null, pill = true)
+                languages.forEach { l -> OutlineChip(l, { language = if (language == l) null else l }, selected = language == l, pill = true) }
             }
             LazyColumn(
                 Modifier.fillMaxWidth().weight(1f, fill = false),
@@ -184,7 +199,7 @@ private fun DebridTab(services: List<DebridService>, picked: DebridService?, onP
                     Spacer(Modifier.height(12.dp))
                     Text(
                         "Selected", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Kanbu.Accent).padding(horizontal = 16.dp, vertical = 7.dp),
+                        modifier = Modifier.clip(RoundedCornerShape(50)).background(Kanbu.Accent).padding(horizontal = 16.dp, vertical = 8.dp),
                     )
                 }
             }
@@ -214,10 +229,7 @@ private fun ServiceCard(service: StreamLink, recommended: Boolean, badge: String
         Modifier.optionCard(selected).clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 14.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (service.icon != null) SiteLogo(service.icon, parseColor(service.color))
-            Text(service.name, color = if (selected) Color.White else Kanbu.Accent, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        }
+        Text(service.name, color = Kanbu.Accent, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         service.notes?.let {
             Spacer(Modifier.height(4.dp))
             Text(it, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
@@ -226,26 +238,17 @@ private fun ServiceCard(service: StreamLink, recommended: Boolean, badge: String
             Spacer(Modifier.height(4.dp))
             Text("Language: $it", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
         }
-        if (service.features.isNotEmpty()) Row(
-            Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            service.features.forEach { f ->
-                Text(
-                    f, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Kanbu.CardRaised).padding(horizontal = 8.dp, vertical = 3.dp),
-                )
-            }
-        } else Text(
-            Uri.parse(service.url).host?.removePrefix("www.") ?: service.url,
-            color = Kanbu.Accent.copy(alpha = 0.75f), fontSize = 13.sp, fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(top = 2.dp),
+        // What the site offers ("Soft subs, Dub, 1080p"), or its address when that isn't known.
+        Text(
+            service.features.joinToString(", ").ifEmpty { Uri.parse(service.url).host?.removePrefix("www.") ?: service.url },
+            color = Kanbu.Accent.copy(alpha = 0.75f), fontSize = 15.sp, fontWeight = FontWeight.Medium,
+            modifier = Modifier.padding(top = 4.dp),
         )
         if (recommended) {
             Spacer(Modifier.height(12.dp))
             Text(
                 badge, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Kanbu.Accent).padding(horizontal = 16.dp, vertical = 7.dp),
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(Kanbu.Accent).padding(horizontal = 16.dp, vertical = 8.dp),
             )
         }
     }

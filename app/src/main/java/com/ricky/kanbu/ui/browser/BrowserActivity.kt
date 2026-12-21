@@ -105,71 +105,6 @@ class BrowserActivity : ComponentActivity() {
         private const val KEY_ADBLOCK = "adblock"
         private const val KEY_ASK_PLAYBACK = "ask_playback"
         private const val KEY_AUTO_KANBU = "auto_play_in_kanbu"
-        /** Reports HLS playlists by content, whatever their address: fetch and XHR responses starting with #EXTM3U. */
-        private val MEDIA_HOOK_JS = """
-            (function () {
-              if (window.__kanbuMedia) return; window.__kanbuMedia = 1;
-              function report(u) {
-                try { kanbuMedia.postMessage(JSON.stringify({ u: new URL(u, location.href).href, r: location.href })); } catch (e) {}
-              }
-              function isPlaylist(t) { return typeof t === 'string' && t.slice(0, 7) === '#EXTM3U'; }
-              var origFetch = window.fetch;
-              if (origFetch) window.fetch = function () {
-                return origFetch.apply(this, arguments).then(function (res) {
-                  try {
-                    var type = (res.headers.get('content-type') || '').toLowerCase();
-                    var len = parseInt(res.headers.get('content-length') || '0', 10);
-                    // Playlists are small text; skip video segments and images.
-                    if (type.indexOf('mpegurl') >= 0) report(res.url);
-                    else if (!/video|audio|image|font|mp2t/.test(type) && (!len || len < 300000))
-                      res.clone().text().then(function (t) { if (isPlaylist(t)) report(res.url); }).catch(function () {});
-                  } catch (e) {}
-                  return res;
-                });
-              };
-              var open = XMLHttpRequest.prototype.open;
-              XMLHttpRequest.prototype.open = function () {
-                this.addEventListener('load', function () {
-                  try {
-                    if ((this.responseType === '' || this.responseType === 'text') && isPlaylist(this.responseText)) report(this.responseURL);
-                  } catch (e) {}
-                });
-                return open.apply(this, arguments);
-              };
-            })();
-        """.trimIndent()
-
-        /** Waits this long after a video is found before auto-opening it, so the page's subtitles are caught too. */
-        private const val AUTO_OPEN_DELAY_MS = 1500L
-        private val MEDIA_EXT = listOf(".m3u8", ".mp4", ".webm", ".mkv", ".vtt", ".srt", ".ass")
-        private val PROXY_PARAMS = listOf("url", "u", "src", "file")
-
-        /**
-         * Some sites sandbox their player iframe to stop its popups, and the players refuse to run sandboxed
-         * ("Sandboxed player not allowed"). This browser blocks popups itself, so strip the sandbox and reload the frame.
-         */
-        private val UNSANDBOX_JS = """
-            (function () {
-              if (window.__kanbuUnsandbox) return;
-              window.__kanbuUnsandbox = true;
-              function fix(f) {
-                if (!f.hasAttribute('sandbox')) return;
-                f.removeAttribute('sandbox');
-                var src = f.getAttribute('src');
-                if (src) { f.setAttribute('src', 'about:blank'); f.setAttribute('src', src); }
-              }
-              function scan(n) {
-                if (n.tagName === 'IFRAME') fix(n);
-                if (n.querySelectorAll) n.querySelectorAll('iframe[sandbox]').forEach(fix);
-              }
-              new MutationObserver(function (ms) {
-                ms.forEach(function (m) { if (m.type === 'attributes') fix(m.target); else m.addedNodes.forEach(scan); });
-              }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['sandbox'] });
-              if (document.readyState !== 'loading') scan(document);
-              else document.addEventListener('DOMContentLoaded', function () { scan(document); });
-            })();
-        """.trimIndent()
-
         /**
          * Reports taps on real links (and form submits) in the top page, so the browser can tell a link the user
          * chose from an ad script or player iframe sending the whole page to another site. Only trusted events count.
@@ -194,17 +129,20 @@ class BrowserActivity : ComponentActivity() {
         private const val TAP_WINDOW_MS = 4000L
 
         private const val EXTRA_ANIME = "anime"
-        private val EPISODE_IN_URL = Regex("(?i)episode[-_ ]?(\\d{1,4})(?!\\d)")
 
         /**
          * [animeId]: the show the page is for, so a video played in Kanbu's player can update its progress.
          * [autoPlay]: send the page's video straight to Kanbu's player (Next Episode), whatever the Auto Play setting.
+         * [fromPlayer]: on the way from one episode to the next, so the screen stays in landscape.
          */
-        fun intent(context: Context, url: String, animeId: Int = 0, autoPlay: Boolean = false) =
+        fun intent(context: Context, url: String, animeId: Int = 0, autoPlay: Boolean = false, fromPlayer: Boolean = false) =
             Intent(context, BrowserActivity::class.java).putExtra(EXTRA_URL, url).putExtra(EXTRA_ANIME, animeId)
-                .putExtra(EXTRA_AUTOPLAY, autoPlay)
+                .putExtra(EXTRA_AUTOPLAY, autoPlay).putExtra(EXTRA_FROM_PLAYER, fromPlayer)
 
         private const val EXTRA_AUTOPLAY = "autoplay"
+        private const val EXTRA_FROM_PLAYER = "from_player"
+        /** No video after this long: it needs a tap or isn't there, so let the page turn upright again. */
+        private const val LANDSCAPE_WAIT_MS = 20_000L
     }
 
     private var webView: WebView? = null
@@ -224,10 +162,8 @@ class BrowserActivity : ComponentActivity() {
 
     private var animeId = 0
     private var userAgent = ""
-    /** The page's video (HLS playlist, or a plain file), caught as the site's player requests it. */
-    private class CaughtVideo(val url: String, val headers: Map<String, String>, val hls: Boolean)
-    @Volatile private var caughtVideo: CaughtVideo? = null
-    private val caughtSubs = java.util.concurrent.CopyOnWriteArrayList<WebSubtitle>()
+    /** The page's video and subtitles, caught as the site's player requests them. */
+    private val catcher = MediaCatcher(::onVideoCaught)
     private var videoFound by mutableStateOf(false)
     private var videoBarDismissed by mutableStateOf(false)
 
@@ -259,6 +195,12 @@ class BrowserActivity : ComponentActivity() {
         animeId = intent.getIntExtra(EXTRA_ANIME, 0)
         forceAutoPlay = intent.getBooleanExtra(EXTRA_AUTOPLAY, false)
         pageUrl = start
+        if (savedInstanceState == null && intent.getBooleanExtra(EXTRA_FROM_PLAYER, false)) {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            window.decorView.postDelayed({
+                if (!isFinishing && customView == null && catcher.video == null) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }, LANDSCAPE_WAIT_MS)
+        }
 
         val web = createWebView()
         webView = web
@@ -333,7 +275,7 @@ class BrowserActivity : ComponentActivity() {
         webChromeClient = ChromeClient()
         setDownloadListener { url, _, _, _, _ -> openExternally(url) }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            WebViewCompat.addDocumentStartJavaScript(this, UNSANDBOX_JS, setOf("*"))
+            WebViewCompat.addDocumentStartJavaScript(this, MediaCatcher.UNSANDBOX_JS, setOf("*"))
             if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
                 WebViewCompat.addWebMessageListener(this, "kanbuNav", setOf("*")) { _, message, _, isMainFrame, _ ->
                     if (isMainFrame) message.data?.let(::onLinkTap)
@@ -343,9 +285,9 @@ class BrowserActivity : ComponentActivity() {
                 // Streams whose address doesn't say what they are (embedded players, proxies, disguised playlists):
                 // the page reports any response that is an HLS playlist, from every frame.
                 WebViewCompat.addWebMessageListener(this, "kanbuMedia", setOf("*")) { _, message, _, _, _ ->
-                    message.data?.let(::onMediaReport)
+                    message.data?.let(catcher::onReport)
                 }
-                WebViewCompat.addDocumentStartJavaScript(this, MEDIA_HOOK_JS, setOf("*"))
+                WebViewCompat.addDocumentStartJavaScript(this, MediaCatcher.MEDIA_HOOK_JS, setOf("*"))
             }
         }
         if (!navGuard) {
@@ -363,7 +305,7 @@ class BrowserActivity : ComponentActivity() {
                 countBlocked()
                 return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
             }
-            if (!request.isForMainFrame) catchMedia(request)
+            if (request.isForMainFrame) { pageRequested = true; forgetVideo() } else catcher.onRequest(request)
             return null
         }
 
@@ -392,14 +334,14 @@ class BrowserActivity : ComponentActivity() {
         }
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
-            if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) view.evaluateJavascript(UNSANDBOX_JS, null)
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) view.evaluateJavascript(MediaCatcher.UNSANDBOX_JS, null)
             pageUrl = url
             blocked = null
-            caughtVideo = null
-            caughtSubs.clear()
-            videoFound = false
-            videoBarDismissed = false
-            autoOpenScheduled = false
+            // Normally done when the page was requested. This signal can come late, after the page has already asked for
+            // its video, so only a page whose request wasn't seen (and isn't the first) is cleared here.
+            if (!pageRequested && !firstPage) forgetVideo()
+            pageRequested = false
+            firstPage = false
             legacyTapJs?.let { view.evaluateJavascript(it, null) }
         }
 
@@ -409,7 +351,7 @@ class BrowserActivity : ComponentActivity() {
         }
 
         override fun onPageFinished(view: WebView, url: String) {
-            if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) view.evaluateJavascript(UNSANDBOX_JS, null)
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) view.evaluateJavascript(MediaCatcher.UNSANDBOX_JS, null)
             canGoBack = view.canGoBack()
             view.title?.let { pageTitle = it }
             swipe?.isRefreshing = false
@@ -448,7 +390,7 @@ class BrowserActivity : ComponentActivity() {
         override fun onShowCustomView(view: View, callback: CustomViewCallback) {
             if (customView != null) { callback.onCustomViewHidden(); return }
             // Watching an episode: the site's fullscreen becomes Kanbu's player instead.
-            if (forceAutoPlay && caughtVideo != null) { callback.onCustomViewHidden(); playInKanbu(); return }
+            if (forceAutoPlay && catcher.video != null) { callback.onCustomViewHidden(); playInKanbu(); return }
             customView = view
             customViewCallback = callback
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -526,65 +468,28 @@ class BrowserActivity : ComponentActivity() {
         } catch (_: ActivityNotFoundException) { }
     }
 
-    /** Called on WebView's network thread for every sub-resource that isn't blocked. */
-    private fun catchMedia(request: WebResourceRequest) {
-        val url = request.url
-        // Proxied media ("https://proxy/fetch?url=https://cdn/…/master.m3u8") is judged by the address it wraps.
-        val path = mediaPath(url) ?: return
-        val headers = request.requestHeaders.filterKeys { k ->
-            !k.equals("Range", true) && !k.equals("Accept-Encoding", true) && !k.equals("Accept", true)
-        }
-        when {
-            path.endsWith(".m3u8") -> {
-                // The first playlist is the master one; the quality playlists it lists come after.
-                if (caughtVideo?.hls != true) offerVideo(CaughtVideo(url.toString(), headers, hls = true))
-            }
-            path.endsWith(".mp4") || path.endsWith(".webm") || path.endsWith(".mkv") -> {
-                if (caughtVideo == null) offerVideo(CaughtVideo(url.toString(), headers, hls = false))
-            }
-            path.endsWith(".vtt") || path.endsWith(".srt") || path.endsWith(".ass") -> {
-                // Seek-bar thumbnails come as .vtt too.
-                if (listOf("thumb", "sprite", "preview", "storyboard").any { it in path }) return
-                if (caughtSubs.none { it.url == url.toString() }) {
-                    caughtSubs.add(WebSubtitle(url.toString(), if (caughtSubs.isEmpty()) "Site subtitles" else "Site subtitles ${caughtSubs.size + 1}"))
-                }
-            }
-        }
-    }
-
-    private fun mediaPath(url: Uri): String? {
-        val own = url.path?.lowercase() ?: return null
-        if (MEDIA_EXT.any { own.endsWith(it) }) return own
-        val inner = PROXY_PARAMS.firstNotNullOfOrNull { p -> runCatching { url.getQueryParameter(p) }.getOrNull() }
-            ?.let { runCatching { Uri.parse(it).path?.lowercase() }.getOrNull() }
-        return inner?.takeIf { p -> MEDIA_EXT.any { p.endsWith(it) } } ?: own
-    }
-
-    /** A playlist the page loaded, found by its contents: {"u": playlist URL, "r": the frame it was loaded from}. */
-    private fun onMediaReport(json: String) {
-        val o = runCatching { org.json.JSONObject(json) }.getOrNull() ?: return
-        val url = o.optString("u").takeIf { it.startsWith("http") } ?: return
-        if (caughtVideo?.hls == true) return
-        val referer = o.optString("r").takeIf { it.startsWith("http") }
-        val headers = buildMap {
-            referer?.let {
-                put("Referer", it)
-                Uri.parse(it).let { r -> put("Origin", "${r.scheme}://${r.host}") }
-            }
-        }
-        offerVideo(CaughtVideo(url, headers, hls = true))
-    }
-
-    private fun offerVideo(video: CaughtVideo) {
-        caughtVideo = video
+    private fun onVideoCaught() {
         runOnUiThread {
             videoFound = true
             // "Auto Play in Kanbu" on: no bar to tap, the video goes straight to Kanbu's player (once per page).
             if ((autoPlayInKanbu || forceAutoPlay) && !autoOpenScheduled) {
                 autoOpenScheduled = true
-                val page = pageUrl
-                window.decorView.postDelayed({ if (pageUrl == page && caughtVideo != null && !isFinishing) playInKanbu() }, AUTO_OPEN_DELAY_MS)
+                // Not tied to the address: sites rewrite it as they load, and a new page forgets the video anyway.
+                window.decorView.postDelayed({ if (catcher.video != null && !isFinishing) playInKanbu() }, MediaCatcher.SUBTITLE_WAIT_MS)
             }
+        }
+    }
+
+    @Volatile private var pageRequested = false
+    private var firstPage = true
+
+    /** A new page: what the last one played is gone. Runs on whichever thread sees the page first. */
+    private fun forgetVideo() {
+        catcher.clear()
+        runOnUiThread {
+            videoFound = false
+            videoBarDismissed = false
+            autoOpenScheduled = false
         }
     }
 
@@ -595,13 +500,9 @@ class BrowserActivity : ComponentActivity() {
 
     /** Opens the caught video in Kanbu's player; closing the player comes back to this page. */
     private fun playInKanbu() {
-        val video = caughtVideo ?: return
-        val headers = video.headers.toMutableMap()
-        headers["User-Agent"] = userAgent
-        CookieManager.getInstance().getCookie(video.url)?.let { headers["Cookie"] = it }
-        val episode = EPISODE_IN_URL.find(pageUrl)?.groupValues?.get(1)?.toIntOrNull()
-            ?: EPISODE_IN_URL.find(pageTitle)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-        val id = WebStreams.put(WebStream(video.url, headers, caughtSubs.toList(), pageUrl, pageTitle.ifBlank { "Video" }, video.hls))
+        val stream = catcher.stream(pageUrl, pageTitle, userAgent) ?: return
+        val episode = MediaCatcher.episodeIn(pageUrl) ?: MediaCatcher.episodeIn(pageTitle) ?: 0
+        val id = WebStreams.put(stream)
         startActivity(
             Intent(this, com.ricky.kanbu.MainActivity::class.java)
                 .putExtra(WebStreams.EXTRA_ID, id)

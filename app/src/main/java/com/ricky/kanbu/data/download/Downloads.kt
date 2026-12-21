@@ -63,6 +63,8 @@ class Downloads(
 
     val all: Flow<List<DownloadTask>> = dao.observeAll()
 
+    val thumbnails = EpisodeThumbnails(context)
+
     init {
         // A fresh start: anything that was running when the app last closed waits for Resume.
         scope.launch { dao.pauseInterrupted() }
@@ -120,6 +122,7 @@ class Downloads(
             File(task.filePath + ".parts").delete()
             File(task.filePath).parentFile?.takeIf { it.list()?.isEmpty() == true }?.delete()
         }
+        thumbnails.delete(id)
         dao.delete(id)
     }
 

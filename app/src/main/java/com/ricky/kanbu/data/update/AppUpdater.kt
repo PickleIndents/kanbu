@@ -7,6 +7,9 @@ import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.ricky.kanbu.BuildConfig
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -33,6 +36,10 @@ data class AppUpdate(
 class AppUpdater(context: Context, private val http: OkHttpClient, private val json: Json) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences("app_updates", Context.MODE_PRIVATE)
+    private val _pending = MutableStateFlow<AppUpdate?>(null)
+
+    /** The newer release found by the last check and not skipped; the menu button and side menu show a dot for it. */
+    val pending: StateFlow<AppUpdate?> = _pending.asStateFlow()
 
     @Serializable
     private data class GhRelease(
@@ -63,7 +70,7 @@ class AppUpdater(context: Context, private val http: OkHttpClient, private val j
                 if (!response.isSuccessful) return@runCatching null
                 prefs.edit().putLong(KEY_LAST_CHECK, now).apply()
                 val release = json.decodeFromString<GhRelease>(response.body!!.string())
-                if (!isNewer(release.tag, BuildConfig.VERSION_NAME)) return@runCatching null
+                if (!isNewer(release.tag, BuildConfig.VERSION_NAME)) { _pending.value = null; return@runCatching null }
                 if (!force && release.tag == prefs.getString(KEY_SKIPPED, null)) return@runCatching null
                 AppUpdate(
                     tag = release.tag,
@@ -71,13 +78,16 @@ class AppUpdater(context: Context, private val http: OkHttpClient, private val j
                     notes = release.body.orEmpty().trim(),
                     apkUrl = release.assets.firstOrNull { it.name.endsWith(".apk", ignoreCase = true) }?.url,
                     pageUrl = release.htmlUrl,
-                )
+                ).also { _pending.value = it }
             }
         }.getOrNull()
     }
 
     /** Stop offering this version; a later one will still be offered. */
-    fun skip(update: AppUpdate) = prefs.edit().putString(KEY_SKIPPED, update.tag).apply()
+    fun skip(update: AppUpdate) {
+        prefs.edit().putString(KEY_SKIPPED, update.tag).apply()
+        if (_pending.value?.tag == update.tag) _pending.value = null
+    }
 
     /** False until the user lets Kanbu install apps (asked once, on the first update). */
     fun canInstall(): Boolean = appContext.packageManager.canRequestPackageInstalls()

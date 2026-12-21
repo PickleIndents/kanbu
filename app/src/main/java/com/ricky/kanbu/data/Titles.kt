@@ -40,6 +40,9 @@ fun Anime.titles() = Titles(title, titleEnglish, titleNative)
 fun AnimeRef.titles() = Titles(title, titleEnglish, titleNative)
 fun LibraryEntry.titles() = Titles(title, titleEnglish, titleNative)
 
+/** Whether the player gets the next episode ready before this one ends. */
+enum class PrefetchNext(val label: String) { ON("On"), WIFI("Wi-Fi only"), OFF("Off") }
+
 class AppSettings(context: Context) {
     private val prefs = context.getSharedPreferences("kanbu_settings", Context.MODE_PRIVATE)
 
@@ -79,6 +82,16 @@ class AppSettings(context: Context) {
         if (level == _seenLevel.value) return
         prefs.edit().putInt("seen_level", level).apply()
         _seenLevel.value = level
+    }
+
+    private val _prefetchNext = MutableStateFlow(
+        runCatching { PrefetchNext.valueOf(prefs.getString("prefetch_next", null) ?: "") }.getOrDefault(PrefetchNext.ON)
+    )
+    val prefetchNext: StateFlow<PrefetchNext> = _prefetchNext.asStateFlow()
+
+    fun setPrefetchNext(choice: PrefetchNext) {
+        prefs.edit().putString("prefetch_next", choice.name).apply()
+        _prefetchNext.value = choice
     }
 
     /** Advanced Search hides shows marked Not Interested (MarksRepository) unless this is off. */

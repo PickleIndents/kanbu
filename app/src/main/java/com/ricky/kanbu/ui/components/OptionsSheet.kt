@@ -1,6 +1,10 @@
 package com.ricky.kanbu.ui.components
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -21,10 +25,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -33,17 +44,42 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.ricky.kanbu.ui.theme.Kanbu
+import kotlinx.coroutines.launch
+
+private const val SLIDE_IN_MS = 320
+private const val SLIDE_OUT_MS = 200
+private const val ROW_LAG = 0.07f
 
 data class OptionItem(val icon: ImageVector, val label: String, val accent: Boolean = false, val gapAfter: Boolean = false, val onClick: () -> Unit)
 
-/** The app's options panel: slides in from the right over a dimmed page. [title] heads the list when given. */
+/**
+ * The app's options panel: slides in from the right over a dimming page, its rows just behind it, and back out when closed.
+ * [title] heads the list when given.
+ */
 @Composable
 fun OptionsSheet(items: List<OptionItem>, onDismiss: () -> Unit, title: String? = null, footer: (@Composable () -> Unit)? = null) {
     // Drawn over the page, not in a dialog window, so it runs the full screen height.
-    BackHandler(onBack = onDismiss)
-    Box(Modifier.fillMaxSize().background(Color(0x99000000)).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss)) {
+    val shown = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    var closing by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown.animateTo(1f, tween(SLIDE_IN_MS, easing = LinearOutSlowInEasing)) }
+    // Slides out first; [onDismiss] then takes the panel away.
+    fun close() {
+        if (closing) return
+        closing = true
+        scope.launch {
+            shown.animateTo(0f, tween(SLIDE_OUT_MS, easing = FastOutLinearInEasing))
+            onDismiss()
+        }
+    }
+    BackHandler(onBack = ::close)
+    Box(
+        Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = 0.6f * shown.value) }
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = ::close),
+    ) {
         Column(
-            Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(0.74f).background(Kanbu.Card)
+            Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(0.74f)
+                .graphicsLayer { translationX = (1f - shown.value) * size.width }.background(Kanbu.Card)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
         ) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 24.dp, bottom = 24.dp)) {
@@ -53,9 +89,17 @@ fun OptionsSheet(items: List<OptionItem>, onDismiss: () -> Unit, title: String? 
                     modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 14.dp),
                 )
             }
-            items.forEach { item ->
+            items.forEachIndexed { i, item ->
                 Row(
-                    Modifier.fillMaxWidth().height(54.dp).clickable { onDismiss(); item.onClick() }.padding(horizontal = 20.dp),
+                    Modifier.fillMaxWidth().height(54.dp).graphicsLayer {
+                        // Each row trails the one above a little (only on the way in).
+                        if (!closing) {
+                            val lag = ROW_LAG * i.coerceAtMost(8)
+                            val row = ((shown.value - lag) / (1f - lag)).coerceIn(0f, 1f)
+                            alpha = row
+                            translationX = (1f - row) * 48.dp.toPx()
+                        }
+                    }.clickable { if (!closing) { close(); item.onClick() } }.padding(horizontal = 20.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(item.icon, null, tint = Color.White, modifier = Modifier.size(24.dp))

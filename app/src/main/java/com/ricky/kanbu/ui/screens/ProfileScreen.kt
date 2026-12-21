@@ -184,6 +184,7 @@ fun ProfileScreen(onBack: () -> Unit = {}) {
         NotificationsPanel()
 
         SectionLabel("Playback & debrid")
+        PrefetchPanel()
         DebridPanel()
 
         SectionLabel("Storage")
@@ -495,6 +496,23 @@ private fun TitlesPanel() {
             "If a show has no English or Japanese title, its romaji title is shown.",
             color = Kanbu.TextDim, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp),
         )
+    }
+}
+
+@Composable
+private fun PrefetchPanel() {
+    val context = LocalContext.current
+    val app = remember { context.appContainer() }
+    val current by app.settings.prefetchNext.collectAsState()
+    Panel {
+        Text("Get the next episode ready", style = MaterialTheme.typography.titleMedium, color = Color.White)
+        Text("Finds and starts loading it in the last few minutes, so it plays without a wait", color = Kanbu.TextDim, fontSize = 13.sp)
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            com.ricky.kanbu.data.PrefetchNext.entries.forEach { choice ->
+                ChoiceButton(choice.label, choice == current, Modifier.weight(1f)) { app.settings.setPrefetchNext(choice) }
+            }
+        }
     }
 }
 

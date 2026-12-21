@@ -40,7 +40,7 @@ data class MenuTarget(val malId: Int, val title: String, val anime: Anime? = nul
 enum class AnimeMenuKind {
     /** Discover and search: open, add to the list (or move it), bookmark, share, copy the title. */
     BROWSE,
-    /** Your own list: +1 episode, open, bookmark, share, drop, remove, copy the title. */
+    /** Your own list: +1 episode, open, bookmark, share, put on hold, drop, remove, copy the title. */
     LIBRARY,
 }
 
@@ -106,11 +106,14 @@ fun rememberAnimeMenu(kind: AnimeMenuKind = AnimeMenuKind.BROWSE, onOpen: (Int) 
                 })
                 add(bookmark)
                 add(MenuAction("Share") { shareAnime(context, t) })
-                if (current != null && current != ListStatus.DROPPED) add(MenuAction("Drop") {
-                    scope.launch {
-                        app.library.observe(t.malId).first()?.let { latest -> app.library.setStatus(latest, ListStatus.DROPPED); toast("Moved to Dropped") }
-                    }
-                })
+                fun moveTo(status: ListStatus) = scope.launch {
+                    app.library.observe(t.malId).first()?.let { latest -> app.library.setStatus(latest, status); toast("Moved to ${status.menuLabel()}") }
+                }
+                // Only for shows still being watched or planned.
+                if (current == ListStatus.WATCHING || current == ListStatus.PLANNED) {
+                    add(MenuAction("Put On Hold") { moveTo(ListStatus.ON_HOLD) })
+                    add(MenuAction("Drop") { moveTo(ListStatus.DROPPED) })
+                }
                 add(remove)
                 add(MenuAction("Copy Title To Clipboard") { copyTitle(context, t.title) })
             } else {
