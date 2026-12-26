@@ -2,7 +2,6 @@ package com.ricky.kanbu.ui.components
 
 import android.net.Uri
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -20,8 +19,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -40,6 +42,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.ricky.kanbu.data.debrid.DebridService
+import com.ricky.kanbu.data.ExtraSites
 import com.ricky.kanbu.data.siteLogo
 import com.ricky.kanbu.data.jikan.StreamLink
 import com.ricky.kanbu.ui.theme.Kanbu
@@ -129,7 +132,7 @@ fun ServicePickerDialog(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items(extra.filter { s -> feature?.let(s::offers) ?: true }, key = { it.name }) { s ->
-                        ServiceCard(s, recommended = s.name == current, badge = "Selected", selected = s.name == current) { onPick(s, rememberAll) }
+                        ServiceCard(s, recommended = s.name in ExtraSites.recommended, selected = s.name == current) { onPick(s, rememberAll) }
                     }
                 }
                 return@Column
@@ -197,21 +200,35 @@ private fun DebridTab(services: List<DebridService>, picked: DebridService?, onP
                 Text("Finds each episode on Nyaa and plays it with your ${s.label} account", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 if (s == picked) {
                     Spacer(Modifier.height(12.dp))
-                    Text(
-                        "Selected", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clip(RoundedCornerShape(50)).background(Kanbu.Accent).padding(horizontal = 16.dp, vertical = 8.dp),
-                    )
+                    SelectedTick()
                 }
             }
         }
     }
 }
 
-/** A picker card; the selected one sits in a blue container. */
+/** A picker card; the selected one is solid blue, with white text. */
 private fun Modifier.optionCard(selected: Boolean): Modifier {
-    val shape = RoundedCornerShape(4.dp)
-    val base = fillMaxWidth().clip(shape).background(Kanbu.Card)
-    return if (selected) base.background(Kanbu.Accent.copy(alpha = 0.28f)).border(2.dp, Kanbu.Accent, shape) else base
+    return fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(if (selected) Kanbu.Primary else Kanbu.Card)
+}
+
+/** Marks the selected (blue) card: a blue tick on a white pill, as tall as the "Recommended" one beside it. */
+@Composable
+private fun SelectedTick() {
+    Box(Modifier.height(BADGE_HEIGHT).clip(RoundedCornerShape(50)).background(Color.White).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+        Icon(Icons.Filled.Check, "Selected", tint = Kanbu.Primary, modifier = Modifier.size(24.dp))
+    }
+}
+
+private val BADGE_HEIGHT = 38.dp
+
+/** Colours swap on the selected (blue) card so it stands out. */
+@Composable
+private fun RecommendedBadge(onBlue: Boolean) {
+    Box(
+        Modifier.height(BADGE_HEIGHT).clip(RoundedCornerShape(50)).background(if (onBlue) Color.White else Kanbu.Accent).padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text("Recommended", color = if (onBlue) Kanbu.Primary else Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold) }
 }
 
 @Composable
@@ -224,12 +241,12 @@ fun SiteLogo(url: String, background: Color? = null) {
 }
 
 @Composable
-private fun ServiceCard(service: StreamLink, recommended: Boolean, badge: String = "Recommended", selected: Boolean = false, onClick: () -> Unit) {
+private fun ServiceCard(service: StreamLink, recommended: Boolean, selected: Boolean = false, onClick: () -> Unit) {
     Column(
         Modifier.optionCard(selected).clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 14.dp),
     ) {
-        Text(service.name, color = Kanbu.Accent, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text(service.name, color = if (selected) Color.White else Kanbu.Accent, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         service.notes?.let {
             Spacer(Modifier.height(4.dp))
             Text(it, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
@@ -241,15 +258,15 @@ private fun ServiceCard(service: StreamLink, recommended: Boolean, badge: String
         // What the site offers ("Soft subs, Dub, 1080p"), or its address when that isn't known.
         Text(
             service.features.joinToString(", ").ifEmpty { Uri.parse(service.url).host?.removePrefix("www.") ?: service.url },
-            color = Kanbu.Accent.copy(alpha = 0.75f), fontSize = 15.sp, fontWeight = FontWeight.Medium,
+            color = if (selected) Color.White else Kanbu.Accent.copy(alpha = 0.75f), fontSize = 15.sp, fontWeight = FontWeight.Medium,
             modifier = Modifier.padding(top = 4.dp),
         )
-        if (recommended) {
+        if (recommended || selected) {
             Spacer(Modifier.height(12.dp))
-            Text(
-                badge, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.clip(RoundedCornerShape(50)).background(Kanbu.Accent).padding(horizontal = 16.dp, vertical = 8.dp),
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (selected) SelectedTick()
+                if (recommended) RecommendedBadge(onBlue = selected)
+            }
         }
     }
 }

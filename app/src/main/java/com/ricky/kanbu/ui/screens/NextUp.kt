@@ -47,6 +47,9 @@ internal fun episodeMediaItem(url: String, web: WebStream?, extraSubs: List<Medi
 internal fun resumeKey(animeId: Int, episode: Int, title: String): String =
     if (animeId > 0 && episode > 0) "pos:$animeId:$episode" else "pos:title:${title.hashCode()}"
 
+/** The episode's length, kept beside its resume position for the Episodes tab's progress bars. */
+internal fun lengthKey(animeId: Int, episode: Int): String = "len:$animeId:$episode"
+
 /** A player loading [url] from [startAt], paused until told to play. */
 @OptIn(UnstableApi::class)
 internal fun episodePlayer(context: Context, url: String, web: WebStream?, dub: Boolean, startAt: Long, loadControl: LoadControl? = null): ExoPlayer =

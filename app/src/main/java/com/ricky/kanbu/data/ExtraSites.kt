@@ -21,6 +21,9 @@ object ExtraSites {
     /** Sites whose tap is resolved to the show's episode page rather than opening the search link. */
     val resolved = setOf(ANIMEPAHE, ANISTREAM, ANIMESUGE, ANIXO, JUSTANIME, KUROKO, ANIMEX, ANIPM, YOMI)
 
+    /** Marked "Recommended" in the Sites tab. */
+    val recommended = setOf(ANIXO, ANISTREAM)
+
     private data class Site(val name: String, val searchUrl: String, val features: List<String>, val color: String? = null)
 
     private val sites = listOf(

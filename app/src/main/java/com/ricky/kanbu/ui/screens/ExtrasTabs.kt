@@ -30,6 +30,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.async
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -51,9 +53,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.ricky.kanbu.appContainer
+import com.ricky.kanbu.data.EpisodeInfo
 import com.ricky.kanbu.data.NewsItem
 import com.ricky.kanbu.data.Song
 import com.ricky.kanbu.data.VideoItem
+import com.ricky.kanbu.data.episodeProgress
+import com.ricky.kanbu.data.isUpcoming
+import com.ricky.kanbu.data.jikan.Anime
 import com.ricky.kanbu.ui.components.EmptyState
 import com.ricky.kanbu.ui.components.LoadContent
 import com.ricky.kanbu.ui.components.rememberLoad
@@ -64,6 +70,112 @@ private val listPadding = PaddingValues(start = 7.dp, end = 7.dp, top = 8.dp, bo
 @Composable
 private fun GroupTitle(text: String) {
     Text(text, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 5.dp, top = 10.dp, bottom = 6.dp))
+}
+
+/**
+ * Every episode in order: thumbnail on the left, its name with the description below it beside. The first [watched] are
+ * marked. Tapping a thumbnail plays that episode through [source] (the Watch choice: a debrid service or a site).
+ */
+@Composable
+fun EpisodesTab(anime: Anime, watched: Int, source: String?, sourceIcon: String?, onPickSource: () -> Unit, onWatch: (Int) -> Unit) {
+    val context = LocalContext.current
+    val app = remember { context.appContainer() }
+    val state = rememberLoad(anime.malId, "episodes") { app.catalog.episodes(anime) }
+    val positions = remember { context.getSharedPreferences(PLAYER_PREFS, android.content.Context.MODE_PRIVATE) }
+    // Goes up when the player saves a position, so the bars are right on coming back from it.
+    var saves by remember { mutableIntStateOf(0) }
+    DisposableEffect(positions) {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> saves++ }
+        positions.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { positions.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    LoadContent(state, Modifier.fillMaxSize()) { episodes ->
+        if (episodes.isEmpty()) {
+            EmptyState("No episodes yet", "No episodes have been listed for this show yet.")
+            return@LoadContent
+        }
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = listPadding, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (source != null) item(key = "source") { SourcePicker(source, sourceIcon, onPickSource) }
+            items(episodes, key = { it.number }) { ep ->
+                val upcoming = ep.isUpcoming(anime.nextEpisode, anime.nextAiringAt, System.currentTimeMillis() / 1000, java.time.LocalDate.now())
+                val seen = ep.number <= watched
+                val progress = remember(saves, seen, ep) {
+                    val length = positions.getLong(lengthKey(anime.malId, ep.number), 0L).takeIf { it > 0 } ?: ((ep.minutes ?: 0) * 60_000L)
+                    episodeProgress(positions.getLong(resumeKey(anime.malId, ep.number, ""), 0L), length, seen)
+                }
+                EpisodeCard(ep, seen, progress, anime.bannerUrl ?: anime.imageUrl, onWatch = if (source != null && !upcoming) ({ onWatch(ep.number) }) else null)
+            }
+        }
+    }
+}
+
+/** What episodes play through; tap to change it. */
+@Composable
+private fun SourcePicker(source: String, icon: String?, onClick: () -> Unit) {
+    Row(
+        Modifier.padding(vertical = 4.dp).clip(RoundedCornerShape(4.dp)).background(Kanbu.Card).clickable(onClick = onClick)
+            .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Watch on", color = Kanbu.TextDim, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        Spacer(Modifier.width(8.dp))
+        if (icon != null) {
+            AsyncImage(icon, null, modifier = Modifier.size(16.dp).clip(RoundedCornerShape(3.dp)))
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(source, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        Icon(Icons.Filled.ArrowDropDown, "Pick a site or debrid service", tint = Color.White)
+    }
+}
+
+@Composable
+private fun ThumbnailLabel(text: String, modifier: Modifier, color: Color = Color(0xB0000000)) {
+    Text(
+        text, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, lineHeight = 14.sp,
+        modifier = modifier.padding(4.dp).clip(RoundedCornerShape(3.dp)).background(color).padding(horizontal = 5.dp, vertical = 1.dp),
+    )
+}
+
+/**
+ * Tap the thumbnail to play ([onWatch] is null when it can't: not out yet) and the text to read all of a long
+ * description. [progress] is how much has been played. Without a still, the show's own art stands in.
+ */
+@Composable
+private fun EpisodeCard(episode: EpisodeInfo, watched: Boolean, progress: Float?, fallbackImage: String?, onWatch: (() -> Unit)?) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val description = episode.description ?: remember(episode.airDate) {
+        val airs = episode.airDate?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
+        if (airs != null && airs.isAfter(java.time.LocalDate.now())) "Airs " + airs.format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy"))
+        else "No description yet."
+    }
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(Kanbu.Card).clickable { expanded = !expanded }.padding(10.dp)) {
+        Box(
+            Modifier.width(140.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(4.dp)).background(Color.Black)
+                .then(if (onWatch != null) Modifier.clickable(onClickLabel = "Watch episode ${episode.number}", onClick = onWatch) else Modifier),
+        ) {
+            AsyncImage(episode.image ?: fallbackImage, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            if (onWatch != null) Box(Modifier.align(Alignment.Center)) { PlayBadge(30) }
+            if (watched) ThumbnailLabel("Watched", Modifier.align(Alignment.TopStart), Kanbu.Primary)
+            // A named episode still shows its number. The labels sit just above the progress bar.
+            if (episode.title != null) ThumbnailLabel("EP ${episode.number}", Modifier.align(Alignment.BottomStart).padding(bottom = 2.dp))
+            episode.minutes?.let { ThumbnailLabel("$it min", Modifier.align(Alignment.BottomEnd).padding(bottom = 2.dp)) }
+            if (progress != null) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color(0x99000000))) {
+                Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(Kanbu.Accent))
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                episode.title ?: "Episode ${episode.number}", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp,
+                maxLines = if (expanded) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                description, color = if (episode.description != null) Kanbu.Text else Kanbu.TextDim, fontSize = 13.sp, lineHeight = 18.sp,
+                maxLines = if (expanded) Int.MAX_VALUE else 4, overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
 }
 
 @Composable

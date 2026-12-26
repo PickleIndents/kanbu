@@ -277,7 +277,9 @@ fun PlayerScreen(
         val dur = player.duration
         // Nothing worth resuming at the very start, or in the last minute (ending, preview).
         if (pos < 10_000L || (dur > 0 && pos > dur - 60_000L)) prefs.edit().remove(resumeKey).apply()
-        else prefs.edit().putLong(resumeKey, pos).apply()
+        else prefs.edit().putLong(resumeKey, pos).apply {
+            if (dur > 0 && animeId > 0 && episode > 0) putLong(lengthKey(animeId, episode), dur)
+        }.apply()
     }
 
     // Next Episode: the same way this one is being watched. Debrid finds a cached source itself (or shows the

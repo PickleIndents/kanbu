@@ -71,7 +71,7 @@ class AppContainer(context: Context) {
     val auth = MalAuth(context, http, json)
     /** Top YouTube result for a search: theme song videos and the Songs tab player. */
     val youtube = com.ricky.kanbu.data.search.YouTubeSearch(http)
-    val catalog = Catalog(AniListApi(http, json), JikanApi(http, json), MalCatalog(http, json, auth.clientId), com.ricky.kanbu.data.ApiCache(context.cacheDir, json), youtube)
+    val catalog = Catalog(AniListApi(http, json), JikanApi(http, json), MalCatalog(http, json, auth.clientId), com.ricky.kanbu.data.ApiCache(context.cacheDir, json), youtube, com.ricky.kanbu.data.AniZip(http, json))
     val mal = MalApi(http, json, auth)
     private val appContext = context.applicationContext
     private val catchUp: () -> Unit = { if (auth.loggedIn.value) BackgroundSync.scheduleCatchUp(appContext) }

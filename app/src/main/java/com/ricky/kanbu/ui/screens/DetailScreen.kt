@@ -274,28 +274,35 @@ private fun DetailContent(
     val bookmarks by app.settings.bookmarks.collectAsState()
     val castUrl = pickedSite?.url
     // AnimePahe, AniStream, AnimeSuge, AniXo, JustAnime, Kuroko, AnimeX, AniPM and Yomi link straight to the show's next episode (or show page) when they find a match.
-    val openSite: (StreamLink) -> Unit = { site ->
+    val total = anime.episodes?.takeIf { it > 0 }
+    val nextToWatch = ((entry?.watched ?: 0) + 1).let { n -> if (total != null) n.coerceAtMost(total) else n }
+    val openSite: (StreamLink, Int) -> Unit = { site, episode ->
         // Episodes from sites play in Kanbu's own player, the same one debrid uses.
         if (site.name !in ExtraSites.resolved) openInAppBrowser(context, site.url, anime.malId, autoPlay = true)
         else scope.launch {
-            val total = anime.episodes?.takeIf { it > 0 }
-            val next = ((entry?.watched ?: 0) + 1).let { n -> if (total != null) n.coerceAtMost(total) else n }
             // AnimePahe and AnimeSuge answer slowly: say something at once so the tap doesn't look ignored.
-            if (site.name == ExtraSites.ANIMEPAHE || site.name == ExtraSites.ANIMESUGE) Toast.makeText(context, "Finding episode $next on ${site.name}…", Toast.LENGTH_SHORT).show()
+            if (site.name == ExtraSites.ANIMEPAHE || site.name == ExtraSites.ANIMESUGE) Toast.makeText(context, "Finding episode $episode on ${site.name}…", Toast.LENGTH_SHORT).show()
             val page = when (site.name) {
-                ExtraSites.ANIMEPAHE -> app.animePahe.pageFor(anime, next)
-                ExtraSites.ANIMESUGE -> app.animeSuge.pageFor(anime, next)
-                ExtraSites.ANIXO -> app.aniXo.pageFor(anime, next)
-                ExtraSites.JUSTANIME -> app.justAnime.pageFor(anime, next)
-                ExtraSites.KUROKO -> app.kuroko.pageFor(anime, next)
-                ExtraSites.ANIMEX -> app.animeX.pageFor(anime, next)
-                ExtraSites.ANIPM -> app.aniPm.pageFor(anime, next)
-                ExtraSites.YOMI -> app.yomi.pageFor(anime, next)
-                else -> app.aniStream.pageFor(anime, next)
+                ExtraSites.ANIMEPAHE -> app.animePahe.pageFor(anime, episode)
+                ExtraSites.ANIMESUGE -> app.animeSuge.pageFor(anime, episode)
+                ExtraSites.ANIXO -> app.aniXo.pageFor(anime, episode)
+                ExtraSites.JUSTANIME -> app.justAnime.pageFor(anime, episode)
+                ExtraSites.KUROKO -> app.kuroko.pageFor(anime, episode)
+                ExtraSites.ANIMEX -> app.animeX.pageFor(anime, episode)
+                ExtraSites.ANIPM -> app.aniPm.pageFor(anime, episode)
+                ExtraSites.YOMI -> app.yomi.pageFor(anime, episode)
+                else -> app.aniStream.pageFor(anime, episode)
             }
             openInAppBrowser(context, page ?: site.url, anime.malId, autoPlay = true)
         }
     }
+    // The Watch choice, for the Watch button and the Episodes tab alike: debrid's source list or the site's episode page.
+    val watch: (Int) -> Unit = { episode ->
+        if (pickedDebrid != null) { app.episodes.service = pickedDebrid.name; playEpisode = episode }
+        else pickedSite?.let { openSite(it, episode) }
+    }
+    /** The picker was opened from the Episodes tab: picking a site there only switches to it. */
+    var switchOnly by remember { mutableStateOf(false) }
 
     fun open(url: String) = runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
     val malUrl = "https://myanimelist.net/anime/${anime.malId}"
@@ -332,9 +339,10 @@ private fun DetailContent(
                 else castDialog = true
             },
         )
-        KanbuTabs(listOf("Main", if (loggedIn) "Notes (${notes.size})" else "Notes", "Characters", "Reviews", "Pictures", "Songs", "News", "Videos"), tab, { tab = it })
+        val tabs = listOf("Main", "Episodes", if (loggedIn) "Notes (${notes.size})" else "Notes", "Characters", "Reviews", "Pictures", "Songs", "News", "Videos")
+        KanbuTabs(tabs, tab, { tab = it })
         // Swipe sideways on the content to change tab.
-        Column(Modifier.fillMaxSize().swipeTabs(8, tab) { tab = it }) {
+        Column(Modifier.fillMaxSize().swipeTabs(tabs.size, tab) { tab = it }) {
 
             when (tab) {
                 0 -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 5.dp, bottom = 24.dp)) {
@@ -370,26 +378,21 @@ private fun DetailContent(
                     }
                     // Watch: a streaming site (opens its app if installed) or a debrid service (plays the next episode in Kanbu).
                     if (pickedSite != null || pickedDebrid != null) item {
-                        val total = anime.episodes?.takeIf { it > 0 }
-                        val next = ((entry?.watched ?: 0) + 1).let { n -> if (total != null) n.coerceAtMost(total) else n }
                         SectionCard(
                             "Watch", horizontalMargin = 7.dp,
                             link = if (allSites.size + debridServices.size > 1) "Pick a different site" else null,
-                            onLink = { dialog = DialogKind.SITES },
+                            onLink = { switchOnly = false; dialog = DialogKind.SITES },
                         ) {
                             Row(Modifier.padding(horizontal = 7.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                                 Button(
-                                    onClick = {
-                                        if (pickedDebrid != null) { app.episodes.service = pickedDebrid.name; playEpisode = next }
-                                        else pickedSite?.let(openSite)
-                                    },
+                                    onClick = { watch(nextToWatch) },
                                     modifier = Modifier.weight(1f).height(56.dp),
                                     shape = RoundedCornerShape(4.dp),
                                     colors = ButtonDefaults.buttonColors(containerColor = Kanbu.Primary, contentColor = Color.White),
                                 ) {
                                     Icon(Icons.Filled.PlayArrow, null, tint = Color.Black)
                                     Text(
-                                        if (pickedDebrid != null) "EP $next · ${pickedDebrid.label.uppercase()}" else pickedSite!!.name.uppercase(),
+                                        if (pickedDebrid != null) "EP $nextToWatch · ${pickedDebrid.label.uppercase()}" else pickedSite!!.name.uppercase(),
                                         fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp, fontSize = 15.sp,
                                         textAlign = TextAlign.Center, modifier = Modifier.weight(1f), maxLines = 1,
                                     )
@@ -479,7 +482,7 @@ private fun DetailContent(
                         }
                     }
                     item {
-                        SectionCard("Characters", horizontalMargin = 7.dp, link = "View All", onLink = { tab = 2 }) {
+                        SectionCard("Characters", horizontalMargin = 7.dp, link = "View All", onLink = { tab = 3 }) {
                             CharacterContent(characters) { list ->
                                 LazyRow(contentPadding = PaddingValues(horizontal = 9.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     items(list.take(20), key = { it.character.malId }) { role ->
@@ -524,7 +527,20 @@ private fun DetailContent(
                     }
                 }
 
-                1 -> if (!loggedIn) {
+                1 -> EpisodesTab(
+                    anime,
+                    watched = entry?.watched ?: 0,
+                    source = pickedDebrid?.label ?: pickedSite?.name,
+                    sourceIcon = pickedDebrid?.let { com.ricky.kanbu.data.siteLogo(it.domain) } ?: pickedSite?.icon,
+                    onPickSource = { switchOnly = true; dialog = DialogKind.SITES },
+                    onWatch = { episode ->
+                        // Paid sites only link to the show, not to one episode.
+                        if (pickedDebrid == null && pickedSite != null && pickedSite.name !in ExtraSites.resolved) toast("Pick episode $episode on ${pickedSite.name}")
+                        watch(episode)
+                    },
+                )
+
+                2 -> if (!loggedIn) {
                     com.ricky.kanbu.ui.components.SignInToSync("Episode notes", onSettings)
                 } else {
                     // A Summary card, then one card per episode; tap a card to write or edit its note.
@@ -554,7 +570,7 @@ private fun DetailContent(
                     }
                 }
 
-                2 -> CharacterContent(characters) { list ->
+                3 -> CharacterContent(characters) { list ->
                     LazyVerticalGrid(
                         columns = GridCells.Adaptive(110.dp),
                         contentPadding = PaddingValues(10.dp),
@@ -568,10 +584,10 @@ private fun DetailContent(
                         }
                     }
                 }
-                3 -> ReviewsTab(anime.malId) { url -> openInAppBrowser(context, url) }
-                4 -> PicturesTab(anime.malId, anime.title)
-                5 -> SongsTab(anime.malId) { q -> openInAppBrowser(context, "https://www.youtube.com/results?search_query=" + Uri.encode(q)) }
-                6 -> NewsTab(anime.malId) { url -> openInAppBrowser(context, url) }
+                4 -> ReviewsTab(anime.malId) { url -> openInAppBrowser(context, url) }
+                5 -> PicturesTab(anime.malId, anime.title)
+                6 -> SongsTab(anime.malId) { q -> openInAppBrowser(context, "https://www.youtube.com/results?search_query=" + Uri.encode(q)) }
+                7 -> NewsTab(anime.malId) { url -> openInAppBrowser(context, url) }
                 // YouTube videos play full screen in Kanbu (YouTube's own player); anything else opens outside the app.
                 else -> VideosTab(anime.malId) { url ->
                     com.ricky.kanbu.ui.browser.YouTubeActivity.intent(context, url)?.let { context.startActivity(it) } ?: open(url)
@@ -700,7 +716,7 @@ private fun DetailContent(
                 app.settings.setServiceFor(anime.malId, s.name)
                 if (rememberAll) app.settings.preferredService = s.name
                 dialog = null
-                openSite(s)
+                if (!switchOnly) openSite(s, nextToWatch)
             },
             onDismiss = { dialog = null },
         )

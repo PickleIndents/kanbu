@@ -17,6 +17,7 @@ import java.util.concurrent.ConcurrentHashMap
 class Catalog(
     val anilist: AniListApi, private val jikan: JikanApi, private val mal: MalCatalog, val cache: ApiCache,
     private val youtube: com.ricky.kanbu.data.search.YouTubeSearch? = null,
+    private val aniZip: AniZip? = null,
 ) {
 
     private val downUntil = ConcurrentHashMap<String, Long>()
@@ -111,6 +112,14 @@ class Catalog(
     suspend fun pictures(malId: Int): List<String> =
         cached("pictures/$malId", 7 * ApiCache.DAY) { first(ml { mal.pictures(malId) }, jk { jikan.pictures(malId) }) }
     suspend fun stills(malId: Int): List<Still> = cached("stills/$malId", 7 * ApiCache.DAY) { anilist.stills(malId) }
+    /** Every episode with its name, description and thumbnail (ani.zip, gaps filled from AniList); fails only if both sources do. */
+    suspend fun episodes(anime: Anime): List<EpisodeInfo> = kotlinx.coroutines.coroutineScope {
+        val stills = async { runCatching { stills(anime.malId) } }
+        val infos = runCatching { cached("episodes/${anime.malId}", ApiCache.DAY) { aniZip?.episodes(anime.malId).orEmpty() } }
+        val s = stills.await()
+        if (infos.isFailure && s.isFailure) throw IOException("Couldn't load episodes. Check your connection and try again.")
+        buildEpisodeList(infos.getOrDefault(emptyList()), s.getOrDefault(emptyList()), anime.episodes, (anime.nextEpisode ?: 1) - 1)
+    }
     suspend fun malReviews(malId: Int): List<Review> =
         cached("reviews-mal/$malId", ApiCache.DAY) { first(Source("malweb", true) { mal.reviews(malId) }, jk { jikan.reviews(malId) }) }
     suspend fun aniListReviews(malId: Int): List<Review> = cached("reviews-al/$malId", ApiCache.DAY) { anilist.reviews(malId) }
